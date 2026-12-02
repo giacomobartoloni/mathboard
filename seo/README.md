@@ -31,3 +31,7 @@ Sitemap dates are **opt-in**: set `lastmod: 'YYYY-MM-DD'` on a page definition o
 - `seo/pages/interactive-whiteboards.mjs` owns a separate reciprocal alternate group; `x-default` resolves to its English page, not the generic math whiteboard.
 - All three use a real existing linear-function board capture, which is not physical-display compatibility evidence. Keep projection and direct touch/pen input distinct; no device-specific support claim without recorded device/browser tests.
 - Require native-language review, actual classroom input validation, responsive visual QA and owner release selection before publication. No changes to the board or new telemetry.
+
+## Classroom activity pilot
+
+`/examples/spot-the-wrong-slope/` is one shared E016/E023 lesson, not a separate classroom catalogue. The original, clearly labeled illustrative SVGs and three editable `.mathboard` files are versioned in `public/seo/examples/wrong-slope/` under the repository license. The challenge and solution use semantic v2 Graph objects; the practice file is v1 and has no plotted answer. Native details elements separate teacher answers from the prompt. Download and import into a new local board; never use a destructive stamp bootstrap or expiring share link as a permanent teaching-material URL. The pilot has no app runtime changes. Before release, review the rendered page, actual imported board views and readability in supported themes, educator suitability, independent import, live file responses, and classroom display behavior; original diagrams are not app screenshots.

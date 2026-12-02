@@ -74,6 +74,12 @@ export default {
           headingLevel: 3,
         })}
         ${renderResourceCard({
+          href: '/examples/spot-the-wrong-slope/',
+          title: 'Spot the wrong slope',
+          description: 'A five-to-eight-minute classroom activity with a diagnostic question, worked correction and editable board files.',
+          headingLevel: 3,
+        })}
+        ${renderResourceCard({
           href: '/latex-whiteboard/',
           title: 'LaTeX whiteboard',
           description: 'How the Formula tool works, with live KaTeX examples you can copy.',

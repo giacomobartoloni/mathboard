@@ -1,0 +1,103 @@
+{
+  "format": "mathboard-board",
+  "version": 2,
+  "title": "Wrong Slope - Challenge",
+  "objects": [
+    {
+      "id": "challenge-title",
+      "type": "text",
+      "text": "Spot the wrong slope",
+      "left": 110,
+      "top": 55,
+      "originX": "left",
+      "originY": "top",
+      "fontSize": 34,
+      "fontFamily": "Arial",
+      "fontWeight": "bold",
+      "fill": "#000000",
+      "mathboardInkMode": "auto"
+    },
+    {
+      "id": "challenge-disclosure",
+      "type": "text",
+      "text": "Intentionally incorrect example",
+      "left": 110,
+      "top": 103,
+      "originX": "left",
+      "originY": "top",
+      "fontSize": 23,
+      "fontFamily": "Arial",
+      "fontWeight": "bold",
+      "fill": "#000000",
+      "mathboardInkMode": "auto"
+    },
+    {
+      "id": "challenge-graph",
+      "type": "plot",
+      "syntax": "latex-v1",
+      "latex": "2x+1",
+      "left": 110,
+      "top": 142,
+      "originX": "left",
+      "originY": "top",
+      "mathWindow": {
+        "xMin": -4,
+        "xMax": 4,
+        "yMin": -4,
+        "yMax": 4
+      },
+      "frame": {
+        "width": 400,
+        "height": 400
+      },
+      "axes": true,
+      "axisNumbers": true,
+      "grid": true,
+      "border": true,
+      "transparentBackground": false,
+      "color": "auto"
+    },
+    {
+      "id": "challenge-target",
+      "type": "text",
+      "text": "Target: y = -2x + 1",
+      "left": 550,
+      "top": 150,
+      "originX": "left",
+      "originY": "top",
+      "fontSize": 30,
+      "fontFamily": "Arial",
+      "fontWeight": "bold",
+      "fill": "#000000",
+      "mathboardInkMode": "auto"
+    },
+    {
+      "id": "challenge-prompt",
+      "type": "text",
+      "text": "Is this the graph of the target?\nA. The y-intercept is wrong.\nB. The slope sign is wrong.\nC. The line should be horizontal.\nD. Nothing is wrong.",
+      "left": 550,
+      "top": 212,
+      "originX": "left",
+      "originY": "top",
+      "fontSize": 24,
+      "fontFamily": "Arial",
+      "fontWeight": "normal",
+      "fill": "#000000",
+      "mathboardInkMode": "auto"
+    },
+    {
+      "id": "challenge-evidence",
+      "type": "text",
+      "text": "Test the point at x = 1.\nExplain your reasoning.",
+      "left": 550,
+      "top": 405,
+      "originX": "left",
+      "originY": "top",
+      "fontSize": 25,
+      "fontFamily": "Arial",
+      "fontWeight": "bold",
+      "fill": "#000000",
+      "mathboardInkMode": "auto"
+    }
+  ]
+}
