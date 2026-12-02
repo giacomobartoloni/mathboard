@@ -24,3 +24,10 @@ Sitemap dates are **opt-in**: set `lastmod: 'YYYY-MM-DD'` on a page definition o
 - Update the registry, content, page metadata and locale regression tests together. All registered pages are included automatically in the existing generated sitemap.
 - Do not publish new translations without native-speaker review for search terminology, accessibility, mobile layout and factual product claims; no fabricated search-volume claims.
 - Run `npm run test:unit`, `npm run lint`, and `npm run build` plus manual HTML/hreflang and RTL checks before merging.
+
+## Interactive classroom landing pages
+
+- English: `/interactive-whiteboard/`; Italian: `/it/lim-matematica/`; Spanish: `/es/pizarra-digital-interactiva-matematicas/`.
+- `seo/pages/interactive-whiteboards.mjs` owns a separate reciprocal alternate group; `x-default` resolves to its English page, not the generic math whiteboard.
+- All three use a real existing linear-function board capture, which is not physical-display compatibility evidence. Keep projection and direct touch/pen input distinct; no device-specific support claim without recorded device/browser tests.
+- Require native-language review, actual classroom input validation, responsive visual QA and owner release selection before publication. No changes to the board or new telemetry.

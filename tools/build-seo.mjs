@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url'
 import resources from '../seo/pages/resources.mjs'
 import mathWhiteboard from '../seo/pages/math-whiteboard.mjs'
 import { localizedMathWhiteboards } from '../seo/pages/localized-math-whiteboards.mjs'
+import { interactiveWhiteboards } from '../seo/pages/interactive-whiteboards.mjs'
 import graphLinearFunction from '../seo/pages/graph-linear-function.mjs'
 import latexWhiteboard from '../seo/pages/latex-whiteboard.mjs'
 import openSource from '../seo/pages/open-source-math-whiteboard.mjs'
@@ -58,6 +59,7 @@ const pages = [
   resources,
   mathWhiteboard,
   ...localizedMathWhiteboards,
+  ...interactiveWhiteboards,
   graphLinearFunction,
   latexWhiteboard,
   openSource,
