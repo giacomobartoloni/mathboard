@@ -20,7 +20,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 import { renderOpenBoardCTA, renderResourceCard } from '../lib/render-components.mjs'
 
 export default {
-  lastmod: '2026-10-26',
+  lastmod: '2026-12-02',
   path: '/resources/',
   title: 'MathBoard Resources — Guides, LaTeX and Shortcuts',
   description:
@@ -48,6 +48,12 @@ export default {
           href: '/math-whiteboard/',
           title: 'Math whiteboard overview',
           description: 'What MathBoard is: freehand, text, shapes, LaTeX, and board themes in the browser.',
+          headingLevel: 3,
+        })}
+        ${renderResourceCard({
+          href: '/interactive-whiteboard/',
+          title: 'Interactive whiteboard for maths teaching',
+          description: 'Classroom display setup, input checks and a worked maths activity.',
           headingLevel: 3,
         })}
         ${renderResourceCard({
