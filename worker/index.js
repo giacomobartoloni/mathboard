@@ -5,11 +5,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 */
 
 // This Worker handles opaque encrypted snapshots only. It never receives decryption keys.
-export const SHARE_TTL_MS = 90 * 24 * 60 * 60 * 1000
-export const MAX_CIPHERTEXT_BYTES = 2 * 1024 * 1024
+import { MAX_CIPHERTEXT_BYTES, SHARE_ID_PATTERN, storeShareCiphertext } from './shareStorage.js'
+export { SHARE_TTL_MS, MAX_CIPHERTEXT_BYTES } from './shareStorage.js'
 const KEY_PREFIX = 'boards/'
 const PERMANENT_KEY_PREFIX = 'permanent/'
-const ID_PATTERN = /^[A-Za-z0-9_-]{22}$/
+const ID_PATTERN = SHARE_ID_PATTERN
 const STATIC_HEADERS = {
   'Cache-Control': 'no-store',
   'X-Content-Type-Options': 'nosniff',
@@ -29,11 +29,6 @@ const cors = (origin, requestUrl) => allowedOrigin(origin, requestUrl)
 // Only fixed reason codes reach Workers Logs, never board content or link secrets.
 function logShareFailure(operation, reason) {
   console.error(JSON.stringify({ event: 'board_share_failure', operation, reason }))
-}
-
-function idFromRandomBytes(bytes) {
-  const binary = Array.from(bytes, byte => String.fromCharCode(byte)).join('')
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')
 }
 
 async function readBounded(body, limit) {
@@ -96,18 +91,14 @@ export async function handleShareRequest(request, env) {
     if (!ciphertext) return json({ error: 'too_large' }, 413, corsHeaders)
     if (ciphertext.byteLength < 29) return json({ error: 'invalid_payload' }, 400, corsHeaders)
 
-    const id = idFromRandomBytes(crypto.getRandomValues(new Uint8Array(16)))
-    const expiresAt = Date.now() + SHARE_TTL_MS
+    let share
     try {
-      await env.BOARD_SHARES.put(KEY_PREFIX + id, ciphertext, {
-        customMetadata: { expiresAt: String(expiresAt) },
-        httpMetadata: { contentType: 'application/octet-stream' },
-      })
+      share = await storeShareCiphertext(env.BOARD_SHARES, ciphertext)
     } catch {
       logShareFailure('upload', 'storage_write_failed')
       return json({ error: 'unavailable' }, 503, corsHeaders)
     }
-    return json({ id, expiresAt: new Date(expiresAt).toISOString() }, 201, corsHeaders)
+    return json(share, 201, corsHeaders)
   }
 
   if (request.method === 'GET' && url.pathname.startsWith('/api/shares/')) {
