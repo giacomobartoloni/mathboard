@@ -575,7 +575,7 @@ export default {
 
 <style>
 :root {
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: Avenir, Helvetica, Arial, sans-serif;
   color: #17212b;
   background: #f3f6f9;
   font-synthesis: none;
