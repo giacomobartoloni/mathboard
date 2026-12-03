@@ -1,0 +1,56 @@
+/*
+MathBoard
+Copyright (C) 2026 Giacomo Bartoloni
+SPDX-License-Identifier: AGPL-3.0-or-later
+*/
+
+:root {
+  color: #17212b;
+  background: #eef2f6;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; background: #eef2f6; }
+button, select { font: inherit; }
+button { min-height: 40px; padding: 8px 13px; border: 1px solid #cbd5df; border-radius: 8px; color: #17212b; background: #fff; cursor: pointer; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid #79a8ed; outline-offset: 2px; }
+button:disabled { cursor: not-allowed; opacity: .55; }
+select { min-height: 38px; padding: 6px 26px 6px 9px; border: 1px solid #cbd5df; border-radius: 7px; color: #17212b; background: #fff; }
+
+.host-page { width: min(1120px, 100%); margin: 0 auto; padding: 24px; }
+.host-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 20px; }
+.host-heading h1 { margin: 0; font-size: clamp(1.45rem, 3vw, 2rem); letter-spacing: -.025em; }
+.host-heading p:last-child { margin: 7px 0 0; color: #536273; }
+.host-connection { padding: 7px 10px; border: 1px solid #d5dee7; border-radius: 999px; color: #687889; background: #fff; font-size: .8rem; white-space: nowrap; }
+.host-connection--ready { border-color: #b7dfc8; color: #17653a; background: #f0fff6; }
+.host-connection--error { border-color: #efc3c0; color: #a32626; background: #fff4f3; }
+.host-panel { padding: 18px; border: 1px solid #d5dee7; border-radius: 12px; background: #fff; box-shadow: 0 8px 24px rgb(22 42 65 / 5%); }
+.host-panel__heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.host-panel h2 { margin: 0; font-size: 1rem; }
+.host-panel__heading p { margin: 5px 0 0; color: #5d6c7b; font-size: .84rem; }
+.host-primary { border-color: #145ac7; color: #fff; background: #145ac7; font-weight: 700; }
+.host-controls { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; margin-top: 16px; }
+.host-controls label { display: flex; align-items: center; gap: 7px; color: #394957; font-size: .84rem; }
+.host-controls .host-check { margin-left: auto; }
+.host-status { min-height: 38px; margin: 14px 0 0; padding: 9px 11px; border-radius: 7px; color: #34495c; background: #f3f6f9; font-size: .85rem; }
+.host-status--error { color: #932a2a; background: #fff0ef; }
+.host-viewer { margin-top: 18px; overflow: hidden; border: 1px solid #ced8e2; border-radius: 12px; background: #fff; box-shadow: 0 12px 30px rgb(22 42 65 / 9%); }
+.host-viewer iframe { display: block; width: 100%; height: 720px; border: 0; background: transparent; }
+.host-viewer[hidden] { display: none; }
+
+@media (max-width: 650px) {
+  .host-page { padding: 14px; }
+  .host-heading { flex-direction: column; }
+  .host-panel { padding: 14px; }
+  .host-panel__heading { align-items: stretch; flex-direction: column; }
+  .host-panel__heading button { width: 100%; }
+  .host-controls { align-items: stretch; flex-direction: column; }
+  .host-controls label { width: 100%; min-width: 0; justify-content: space-between; }
+  .host-controls select { width: 0; max-width: 100%; min-width: 0; flex: 1; }
+  .host-controls > button { width: 100%; }
+  .host-controls .host-check { margin-left: 0; justify-content: flex-start; }
+  .host-viewer iframe { height: min(82vh, 760px); min-height: 560px; }
+}

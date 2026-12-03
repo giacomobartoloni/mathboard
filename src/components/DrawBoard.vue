@@ -43,7 +43,7 @@ import { Canvas, Pattern, PencilBrush, Shadow, InteractiveFabricObject, ActiveSe
 import { wheelZoomLevel } from "../board/viewport/wheelZoom.js";
 import * as fabric from "fabric";
 import fabricStaticCanvas from "./fabricStaticCanvas";
-import { paletteColorFromSelection } from "../config/colors";
+import { paletteColorFromSelection, syncObjectAutoInk } from "../config/colors";
 import { BOARD_THEMES, INK_MODE_AUTO, INK_MODE_FIXED, normalizeBoardTheme } from "../config/themes";
 import { extendedShapeInkPatch } from '../board/objects/shapeInk.js';
 import { buildFormulaFromSemanticSpec } from "../formulas/buildFormulaFromSemanticSpec.js";
@@ -444,27 +444,10 @@ export default {
      * Walks into permanent Groups (and ActiveSelection) so stamp kits follow theme.
      */
     _syncObjectAutoInk(object, config) {
-      if (!object) return;
-      if (this._boardObjectPolicy.isPlot(object)) { object.applyTheme(config); return; }
-      if (object.mathboardInkMode !== INK_MODE_AUTO) return;
-      if (this._boardObjectPolicy.isFormula(object)) {
-        this._formulaRenderer.syncInk(object, config);
-        return;
-      }
-      // Explicit no-paint surfaces stay transparent during update and replay.
-      const painted = (value) => value !== null && value !== undefined && value !== ""
-        && !["none", "transparent"].includes(String(value).trim().toLowerCase());
-      const extended = extendedShapeInkPatch(object, config.defaultInk);
-      if (extended) {
-        object.set(extended);
-      } else if (object.isType(...STROKE_INK_TYPES)) {
-        const patch = {};
-        if (painted(object.stroke)) patch.stroke = config.defaultInk;
-        if (object.isType("Circle") && painted(object.fill)) patch.fill = config.defaultInk;
-        object.set(patch);
-      } else if (object.isType(...FILL_INK_TYPES) && painted(object.fill)) {
-        object.set("fill", config.defaultInk);
-      }
+      syncObjectAutoInk(object, config, {
+        formulaRenderer: this._formulaRenderer,
+        objectPolicy: this._boardObjectPolicy,
+      });
     },
     syncAutoInk(config) {
       const apply = (object) => {

@@ -17,7 +17,7 @@ You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { defineConfig } from 'vite'
+import { defineConfig, transformWithEsbuild } from 'vite'
 import { fileURLToPath } from 'node:url'
 import vue from '@vitejs/plugin-vue'
 import { localAgentModePlugin } from './tools/vite/local-agent-mode-plugin.mjs'
@@ -33,6 +33,19 @@ function e2eEntryPlugin() {
           'src="/e2e/main.js"',
         )
       },
+    },
+  }
+}
+
+function mcpSdkConsoleRedactionPlugin() {
+  const sdkTransportModule = /\/node_modules\/@modelcontextprotocol\/ext-apps\/dist\/src\/(?:app|app-bridge)\.js$/
+  return {
+    name: 'mathboard-mcp-sdk-console-redaction',
+    enforce: 'pre',
+    transform(source, id) {
+      const moduleId = id.split('?')[0].replaceAll('\\', '/')
+      if (!sdkTransportModule.test(moduleId)) return null
+      return transformWithEsbuild(source, moduleId, { loader: 'js', drop: ['console'] })
     },
   }
 }
@@ -56,9 +69,26 @@ const tauriBuildOptions = tauriPlatform
     }
   : {}
 
+const mcpLocalBuildOptions = mode => mode === 'mcp-local'
+  ? {
+      build: {
+        ...tauriBuildOptions.build,
+        rollupOptions: {
+          input: {
+            main: fileURLToPath(new URL('./index.html', import.meta.url)),
+            'mcp/viewer': fileURLToPath(new URL('./mcp/viewer.html', import.meta.url)),
+            'mcp/dev-host': fileURLToPath(new URL('./mcp/dev-host.html', import.meta.url)),
+            'mcp/proxy': fileURLToPath(new URL('./mcp/proxy.html', import.meta.url)),
+          },
+        },
+      },
+    }
+  : {}
+
 export default defineConfig(({ mode }) => ({
   plugins: [
     vue(),
+    ...(mode === 'mcp-local' ? [mcpSdkConsoleRedactionPlugin()] : []),
     ...(mode === 'e2e' ? [e2eEntryPlugin()] : []),
     ...(mode === 'agent' ? [localAgentModePlugin()] : []),
   ],
@@ -80,4 +110,5 @@ export default defineConfig(({ mode }) => ({
   },
   envPrefix: ['VITE_', 'TAURI_ENV_*'],
   ...tauriBuildOptions,
+  ...mcpLocalBuildOptions(mode),
 }))
