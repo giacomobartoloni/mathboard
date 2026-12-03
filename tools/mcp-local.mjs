@@ -1,0 +1,128 @@
+/*
+MathBoard
+Copyright (C) 2026 Giacomo Bartoloni
+SPDX-License-Identifier: AGPL-3.0-or-later
+*/
+
+import { spawn, spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = resolve(fileURLToPath(new URL('../', import.meta.url)))
+const mode = process.argv[2]
+const hostOrigin = 'http://127.0.0.1:8787'
+const viewerOrigin = 'http://127.0.0.1:8788'
+const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
+const cli = name => resolve(root, 'node_modules', '.bin', process.platform === 'win32' ? `${name}.cmd` : name)
+
+if (!['dev', 'protocol', 'e2e'].includes(mode)) {
+  process.stderr.write('Usage: node tools/mcp-local.mjs <dev|protocol|e2e>\n')
+  process.exit(2)
+}
+
+const build = spawnSync(npm, ['run', 'build:mcp-local'], { cwd: root, stdio: 'inherit' })
+if (build.status !== 0) process.exit(build.status || 1)
+
+const persistence = mkdtempSync(join(tmpdir(), 'mathboard-mcp-local-'))
+const children = []
+let stopping = false
+let shutdownRequested = false
+let resolveShutdown
+const shutdownSignal = new Promise(resolveSignal => { resolveShutdown = resolveSignal })
+
+function requestShutdown() {
+  shutdownRequested = true
+  resolveShutdown()
+}
+
+process.on('SIGINT', requestShutdown)
+process.on('SIGTERM', requestShutdown)
+
+function start(command, args) {
+  const child = spawn(command, args, {
+    cwd: root,
+    stdio: 'inherit',
+    env: { ...process.env, NO_COLOR: '1', WRANGLER_SEND_METRICS: 'false' },
+  })
+  child.exitPromise = new Promise((resolveExit, rejectExit) => {
+    child.once('error', rejectExit)
+    child.once('exit', (code, signal) => resolveExit({ code, signal }))
+  })
+  children.push(child)
+  return child
+}
+
+async function waitForHttp(url, timeoutMs = 30000) {
+  const expires = Date.now() + timeoutMs
+  while (Date.now() < expires) {
+    if (shutdownRequested) return
+    if (children.some(child => child.exitCode !== null)) throw new Error('A local service stopped before becoming ready.')
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(1000) })
+      if (response.ok) return
+    } catch { /* The local service is still starting. */ }
+    await new Promise(resolveWait => setTimeout(resolveWait, 100))
+  }
+  throw new Error(`Local service did not become ready: ${new URL(url).pathname}`)
+}
+
+async function stopChild(child) {
+  if (!child || child.exitCode !== null) return
+  child.kill('SIGTERM')
+  const finished = await Promise.race([
+    child.exitPromise.then(() => true),
+    new Promise(resolveWait => setTimeout(() => resolveWait(false), 3000)),
+  ])
+  if (!finished) {
+    child.kill('SIGKILL')
+    await child.exitPromise.catch(() => {})
+  }
+}
+
+async function cleanup() {
+  if (stopping) return
+  stopping = true
+  await Promise.all(children.reverse().map(stopChild))
+  rmSync(persistence, { recursive: true, force: true })
+  process.off('SIGINT', requestShutdown)
+  process.off('SIGTERM', requestShutdown)
+}
+
+try {
+  start(cli('wrangler'), [
+    'dev', '--config', 'tests/integration/wrangler.mcp-local.json', '--local',
+    '--persist-to', join(persistence, 'r2'), '--ip', '127.0.0.1', '--port', '8787',
+    '--log-level', 'error', '--show-interactive-dev-session=false',
+  ])
+  start(process.execPath, ['tools/mcp-viewer-server.mjs'])
+  await waitForHttp(`${hostOrigin}/mcp/dev-host.html`)
+  await waitForHttp(`${viewerOrigin}/mcp/viewer.html`)
+
+  if (!shutdownRequested) {
+    if (mode === 'dev') {
+      process.stdout.write(`Local development host: ${hostOrigin}/mcp/dev-host.html\n`)
+      process.stdout.write('Local stateless MCP endpoint: http://127.0.0.1:8787/mcp\n')
+      process.stdout.write('Press Ctrl-C to stop both local services and remove the temporary R2 state.\n')
+      await shutdownSignal
+    } else {
+      const command = mode === 'protocol'
+        ? [process.execPath, ['--test', 'tests/integration/remoteMcpProtocol.test.js']]
+        : [cli('playwright'), ['test', '--config', 'playwright.mcp.config.js']]
+      const testProcess = start(command[0], command[1])
+      const outcome = await Promise.race([
+        testProcess.exitPromise,
+        shutdownSignal.then(() => null),
+      ])
+      if (outcome && outcome.code !== 0) process.exitCode = outcome.code || 1
+    }
+  }
+} catch (error) {
+  if (!shutdownRequested) {
+    process.stderr.write(`${error.message}\n`)
+    process.exitCode = 1
+  }
+} finally {
+  await cleanup()
+}
