@@ -36,6 +36,9 @@ jobs:
       - name: Node tests
         run: npm run test:unit
 
+      - name: Local R2 integration
+        run: npm run test:integration:r2
+
       - name: Production build
         run: npm run build
 
