@@ -7,10 +7,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { webcrypto } from 'node:crypto'
-import { createEmptyBoardDocument } from '../src/board/persistence/schema.js'
+import {
+  BOARD_DOCUMENT_ERROR_CODES, createEmptyBoardDocument,
+} from '../src/board/persistence/schema.js'
+import { materializeBoardDocument } from '../src/board/persistence/materializeBoardDocument.js'
 import { executeDocumentCommand } from '../src/board/agent/document-commands.js'
 import { decryptSharedBoard, encryptSharedBoard, encryptWorkingBoard } from '../src/share/boardShareCrypto.js'
-import { createWorkingBoard, readWorkingBoard, mutateWorkingBoard, publishWorkingBoard } from '../worker/workingBoards.js'
+import {
+  createWorkingBoard, readWorkingBoard, mutateWorkingBoard,
+  publishWorkingBoard, checkWorkingBoardPublication,
+} from '../worker/workingBoards.js'
 import { handleShareRequest } from '../worker/index.js'
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto
@@ -52,6 +58,52 @@ function fakeBucket() {
   }
 }
 
+test('a lost create acknowledgement returns its capability for mandatory readback', async () => {
+  const bucket = fakeBucket()
+  const originalPut = bucket.put.bind(bucket)
+  bucket.put = async (...args) => {
+    await originalPut(...args)
+    throw new Error('response lost after write')
+  }
+
+  let failure
+  try { await createWorkingBoard(bucket, 'Create acknowledgement recovery') }
+  catch (error) { failure = error }
+
+  assert.equal(failure?.code, 'execution_unknown')
+  const ref = failure?.recovery?.ref
+  assert.ok(ref)
+  assert.ok(/^[A-Za-z0-9_-]{22}$/.test(ref.id))
+  assert.ok(/^[A-Za-z0-9_-]{43}$/.test(ref.key))
+  const recovered = await readWorkingBoard(bucket, ref)
+  assert.equal(recovered.document.title, 'Create acknowledgement recovery')
+})
+
+test('working-board mutations stop before a document exceeds the MCP read envelope', async () => {
+  const bucket = fakeBucket()
+  const created = await createWorkingBoard(bucket, 'Bounded response')
+  let version = created.version
+  let rejected
+
+  for (let batch = 0; batch < 12 && !rejected; batch++) {
+    try {
+      const result = await mutateWorkingBoard(bucket, created.ref, version, command('createMany', {
+        specs: Array.from({ length: 10 }, (_, index) => ({
+          type: 'text', text: 'x'.repeat(5000), left: batch * 10 + index, top: 0,
+        })),
+      }))
+      version = result.version
+    } catch (error) {
+      rejected = error
+    }
+  }
+
+  assert.equal(rejected?.code, 'board_too_large')
+  const readable = await readWorkingBoard(bucket, created.ref)
+  assert.equal(readable.version, rejected?.version)
+  assert.ok(new TextEncoder().encode(JSON.stringify(readable.document)).byteLength <= 512 * 1024)
+})
+
 test('document commands preserve identity, z-order, format and atomic batch semantics', () => {
   const source = createEmptyBoardDocument('Lesson')
   const first = executeDocumentCommand(source, command('createMany', { specs: [rect, text, formula, plot] }))
@@ -73,6 +125,33 @@ test('document commands preserve identity, z-order, format and atomic batch sema
   assert.throws(() => executeDocumentCommand(source, create({ type: 'group', objects: [] })))
   assert.throws(() => executeDocumentCommand(source, create({ ...rect, left: 1e308 })))
   assert.throws(() => executeDocumentCommand(source, command('measure')), { code: 'unsupported_board_method' })
+})
+
+test('plot updates with equivalent frame keys are no-ops', () => {
+  const source = createEmptyBoardDocument('Plot')
+  const created = executeDocumentCommand(source, create(plot))
+  const id = created.result.id
+  const outcome = executeDocumentCommand(created.document, update(id, {
+    frame: { height: plot.frame.height, width: plot.frame.width },
+  }))
+
+  assert.equal(outcome.changed, false)
+  assert.equal(outcome.document.version, created.document.version)
+})
+
+test('BoardDocument materialization failures preserve a safe typed cause for the viewer', async () => {
+  const document = executeDocumentCommand(createEmptyBoardDocument('Render failure'), create({
+    type: 'formula', latex: 'x^2=4',
+  })).document
+  const rendererFailure = Object.assign(new Error('renderer detail'), { code: 'renderer_failure' })
+
+  await assert.rejects(materializeBoardDocument(document, {
+    buildFormula: async () => { throw rendererFailure },
+  }), error => {
+    assert.equal(error.code, BOARD_DOCUMENT_ERROR_CODES.MATERIALIZE_FAILED)
+    assert.equal(error.cause, rendererFailure)
+    return true
+  })
 })
 
 test('same key encrypts fresh ciphertext; public share roundtrip remains compatible', async () => {
@@ -108,7 +187,7 @@ test('encrypted working board commits by ETag and publishes an independent ordin
   await assert.rejects(mutateWorkingBoard(bucket, { ...created.ref, key: wrong.key }, written.version, create(rect)), { code: 'invalid_board_key_or_payload' })
   assert.equal(bucket.writes, before)
   const shared = await publishWorkingBoard(bucket, created.ref, written.version)
-  assert.notEqual(shared.key, created.ref.key)
+  assert.ok(shared.key !== created.ref.key, 'published shares use an independent encryption key')
   await mutateWorkingBoard(bucket, created.ref, written.version, update(written.result.id, { latex: 'x^2=9' }))
   const response = await handleShareRequest(new Request('https://mathboard.app/api/shares/' + shared.id),
     { BOARD_SHARES: bucket, SHARE_RATE_LIMITER: {} })
@@ -118,6 +197,91 @@ test('encrypted working board commits by ETag and publishes an independent ordin
   const privateResponse = await handleShareRequest(new Request('https://mathboard.app/api/shares/' + created.ref.id),
     { BOARD_SHARES: bucket, SHARE_RATE_LIMITER: {} })
   assert.equal(privateResponse.status, 404)
+})
+
+test('publication reads back an immutable snapshot when R2 loses the successful write response', async () => {
+  const bucket = fakeBucket()
+  const created = await createWorkingBoard(bucket, 'Publication readback')
+  const added = await mutateWorkingBoard(bucket, created.ref, created.version, create(formula))
+  const originalPut = bucket.put.bind(bucket)
+  let loseShareResponse = false
+  bucket.put = async (path, bytes, options) => {
+    const stored = await originalPut(path, bytes, options)
+    if (path.startsWith('boards/') && loseShareResponse) {
+      loseShareResponse = false
+      throw new Error('response lost after write')
+    }
+    return stored
+  }
+  loseShareResponse = true
+
+  const share = await publishWorkingBoard(bucket, created.ref, added.version)
+  const recovery = await checkWorkingBoardPublication(bucket, created.ref.id, added.version, share)
+
+  assert.equal(recovery.published, true)
+  assert.equal(recovery.id, share.id)
+  assert.ok(/^[A-Za-z0-9_-]{43}$/.test(share.key))
+  const wrongKey = await encryptSharedBoard(createEmptyBoardDocument())
+  await assert.rejects(checkWorkingBoardPublication(
+    bucket, created.ref.id, added.version, { id: share.id, key: wrongKey.key },
+  ), { code: 'invalid_publication_reference' })
+  assert.equal(bucket.writes, 3)
+  const published = bucket.entries.get('boards/' + share.id)
+  assert.deepEqual(Object.keys(published.customMetadata).sort(), ['expiresAt', 'sourceBoardId', 'sourceVersion'])
+  assert.equal(published.customMetadata.sourceBoardId, created.ref.id)
+  assert.equal(published.customMetadata.sourceVersion, added.version)
+})
+
+test('ambiguous publication returns an app-only readback reference without replaying the share write', async () => {
+  const bucket = fakeBucket()
+  const created = await createWorkingBoard(bucket, 'Ambiguous publication')
+  const added = await mutateWorkingBoard(bucket, created.ref, created.version, create(formula))
+  const originalPut = bucket.put.bind(bucket)
+  const originalGet = bucket.get.bind(bucket)
+  let failPublicationReadback = false
+  bucket.put = async (path, bytes, options) => {
+    const stored = await originalPut(path, bytes, options)
+    if (path.startsWith('boards/')) {
+      failPublicationReadback = true
+      throw new Error('response lost after write')
+    }
+    return stored
+  }
+  bucket.get = async path => {
+    if (path.startsWith('boards/') && failPublicationReadback) throw new Error('temporary read failure')
+    return originalGet(path)
+  }
+
+  let unknown
+  try { await publishWorkingBoard(bucket, created.ref, added.version) }
+  catch (error) { unknown = error }
+
+  assert.equal(unknown?.code, 'execution_unknown')
+  assert.ok(/^[A-Za-z0-9_-]{22}$/.test(unknown.recovery.publication.id))
+  assert.ok(/^[A-Za-z0-9_-]{43}$/.test(unknown.recovery.publication.key))
+  const writes = bucket.writes
+  failPublicationReadback = false
+  const recovered = await checkWorkingBoardPublication(
+    bucket, created.ref.id, added.version, unknown.recovery.publication,
+  )
+
+  assert.equal(recovered.published, true)
+  assert.equal(recovered.id, unknown.recovery.publication.id)
+  assert.equal(bucket.writes, writes)
+})
+
+test('equivalent plot updates preserve the encrypted working board version', async () => {
+  const bucket = fakeBucket()
+  const created = await createWorkingBoard(bucket)
+  const plotted = await mutateWorkingBoard(bucket, created.ref, created.version, create(plot))
+  const writes = bucket.writes
+  const unchanged = await mutateWorkingBoard(bucket, created.ref, plotted.version, update(plotted.result.id, {
+    frame: { height: plot.frame.height, width: plot.frame.width },
+  }))
+
+  assert.equal(unchanged.changed, false)
+  assert.equal(unchanged.version, plotted.version)
+  assert.equal(bucket.writes, writes)
 })
 
 test('two concurrent writers cannot both commit; expired working documents cannot be modified', async () => {

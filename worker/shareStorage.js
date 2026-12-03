@@ -14,12 +14,13 @@ export function newShareId() {
 }
 
 /** Shared immutable snapshot writer. Callers must enforce admission and size limits. */
-export async function storeShareCiphertext(bucket, ciphertext) {
-  const id = newShareId()
+export async function storeShareCiphertext(bucket, ciphertext, { id = newShareId(), metadata = {} } = {}) {
   const expiresAt = Date.now() + SHARE_TTL_MS
-  await bucket.put('boards/' + id, ciphertext, {
-    customMetadata: { expiresAt: String(expiresAt) },
+  const stored = await bucket.put('boards/' + id, ciphertext, {
+    onlyIf: { etagDoesNotMatch: '*' },
+    customMetadata: { ...metadata, expiresAt: String(expiresAt) },
     httpMetadata: { contentType: 'application/octet-stream' },
   })
+  if (stored === null) throw new Error('share_exists')
   return { id, expiresAt: new Date(expiresAt).toISOString() }
 }

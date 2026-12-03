@@ -26,6 +26,20 @@ function record(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function sameJsonValue(left, right) {
+  if (Object.is(left, right)) return true
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return Array.isArray(left) && Array.isArray(right)
+      && left.length === right.length
+      && left.every((value, index) => sameJsonValue(value, right[index]))
+  }
+  if (!record(left) || !record(right)) return false
+  const leftKeys = Object.keys(left)
+  const rightKeys = Object.keys(right)
+  return leftKeys.length === rightKeys.length
+    && leftKeys.every(key => Object.hasOwn(right, key) && sameJsonValue(left[key], right[key]))
+}
+
 function onlyKeys(value, keys) {
   if (!record(value) || Object.keys(value).some(key => !keys.includes(key))) fail('invalid_command')
 }
@@ -146,7 +160,7 @@ export function executeDocumentCommand(source, command) {
     } else {
       const current = document.objects[index]
       result = updateNode(current, params.patch)
-      changed = JSON.stringify(current) !== JSON.stringify(result)
+      changed = !sameJsonValue(current, result)
       document.objects[index] = result
     }
   }
