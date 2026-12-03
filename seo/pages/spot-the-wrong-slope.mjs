@@ -6,15 +6,25 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { renderOpenBoardCTA, renderScreenshot } from '../lib/render-components.mjs'
 
+import { escapeHtml } from '../lib/escape-html.mjs'
+
+// Owner-selected public educational snapshots; never use preview URLs here.
+const boardShares = {
+  challenge: 'https://mathboard.app/#b=u5BvQryAomirGAjU8kT46A,NN0CMFULokZelONtlvPw5uM-iUoezvs0xFR9GPBT024',
+  solution: 'https://mathboard.app/#b=H214m2Kazk9O2w2Eqt0ceA,SQ7u-QQHpcOhf_YfK7zHsvERBLY6AyQuMVkA4XMkRY0',
+  practice: 'https://mathboard.app/#b=KmCx63nUy0xU7B7D2aAixQ,xNU2ToG0UIyEYgZgIQ4ABFGhdHOoucZy0CGlDPZQqTM',
+}
 const assetRoot = '/seo/examples/wrong-slope/'
 const diagram = (name, alt, caption) => renderScreenshot({
   src: assetRoot + name + '.svg', width: 640, height: 460, alt, caption,
 })
 const download = (name, label) => '<a href="' + assetRoot + name + '.mathboard" download>' + label + '</a>'
 
+const boardActions = (name, label) => `<a class="button button-primary" href="${escapeHtml(boardShares[name])}">Open ${escapeHtml(label)} in MathBoard</a> ${download('wrong-slope-' + name, 'Download ' + label + ' (.mathboard)')}`
+
 export default {
   path: '/examples/spot-the-wrong-slope/',
-  lastmod: '2026-12-02',
+  lastmod: '2026-12-03',
   title: 'Spot the Wrong Slope — Negative Gradient Classroom Activity | MathBoard',
   description: 'A short secondary maths activity: find the mistake in a straight-line graph, explain negative slope, then practise with editable MathBoard files.',
   h1: 'Spot the wrong slope',
@@ -42,7 +52,7 @@ export default {
     <li>Nothing is wrong.</li>
   </ol>
   <p>Give everyone time to decide individually, then ask for reasons. A correct option alone is not enough: which coordinate could test the graph?</p>
-  <p class="cta-row">${download('wrong-slope-challenge', 'Download challenge board (.mathboard)')}</p>
+  <p class="cta-row">${boardActions('challenge', 'challenge')}</p>
 </section>
 <section>
   <h2>2. Test and correct</h2>
@@ -58,13 +68,13 @@ export default {
     </div>
     ${diagram('solution', 'Correct graph descends through (0, 1) and (1, −1), with a run of plus one and rise of minus two.', 'Original teaching diagram of the corrected graph. The signed movement explains the negative gradient.')}
     <p>If a learner chose A, ask them to calculate y(0). For C, compare y(0) and y(1): a horizontal line has constant y. For D, ask them to test the point (1, 3) against the target. These are possible reasoning prompts, not observed pupil diagnoses.</p>
-    <p class="cta-row">${download('wrong-slope-solution', 'Download teacher solution board (.mathboard)')}</p>
+    <p class="cta-row">${boardActions('solution', 'teacher solution')}</p>
   </details>
 </section>
 <section>
   <h2>3. Transfer: try y = −3x + 2</h2>
   <p>Ask learners to predict the intercept and direction, calculate y(1), then draw and justify the line. The practice board has a numbered plane and a prompt, without a plotted answer.</p>
-  <p class="cta-row">${download('wrong-slope-practice', 'Download practice board (.mathboard)')}</p>
+  <p class="cta-row">${boardActions('practice', 'practice')}</p>
   <details>
     <summary>Check the practice answer</summary>
     <p>The y-intercept is (0, 2). The slope is −3, so move one unit right and three units down to (1, −1). The line descends from left to right. As an extension, its x-intercept is 2/3.</p>
@@ -73,7 +83,7 @@ export default {
 <section>
   <h2>Teacher notes: run the activity on your whiteboard</h2>
   <ol>
-    <li><strong>Prepare (before class):</strong> download the three files separately, keep a master copy and import the challenge using Board Library → Import board. Finish any current edit before switching. In a supported version, importing creates an independent local board and opens it; it does not require opening a public share link.</li>
+    <li><strong>Prepare (before class):</strong> open the challenge in MathBoard using the link above, or download the three files separately and import the challenge using Board Library → Import board. Finish any current edit before switching. Opening a shared board or importing a file creates an independent editable local copy in a supported version. Keep the downloaded originals as a fallback.</li>
     <li><strong>Predict (1 minute):</strong> show only the challenge; have learners write or say an option and an explanation. Do not display the teacher solution yet.</li>
     <li><strong>Discuss (1–2 minutes):</strong> compare explanations, test x = 0 and x = 1 and invite a learner to annotate the graph.</li>
     <li><strong>Correct (2 minutes):</strong> select the Graph object, open its edit dialog and change 2x + 1 to −2x + 1. Keep the existing graph bounds. Update the accompanying labels to indicate the correction. Alternatively open the separate solution board. The constructed mismatch is in the challenge, not the graph renderer.</li>

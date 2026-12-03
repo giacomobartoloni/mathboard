@@ -31,7 +31,18 @@ test('one activity page has a separate reveal, ordinary board CTA and all three 
   assert.ok(html.includes('not a MathBoard screenshot'))
   assert.ok(html.includes('data-seo-cta="open-board"'))
   assert.ok(!html.includes('/#s='))
-  assert.ok(!html.includes('/#b='))
+  assert.ok(!html.includes('workers.dev'))
+  const publicShares = {
+    challenge: 'https://mathboard.app/#b=u5BvQryAomirGAjU8kT46A,NN0CMFULokZelONtlvPw5uM-iUoezvs0xFR9GPBT024',
+    solution: 'https://mathboard.app/#b=H214m2Kazk9O2w2Eqt0ceA,SQ7u-QQHpcOhf_YfK7zHsvERBLY6AyQuMVkA4XMkRY0',
+    practice: 'https://mathboard.app/#b=KmCx63nUy0xU7B7D2aAixQ,xNU2ToG0UIyEYgZgIQ4ABFGhdHOoucZy0CGlDPZQqTM',
+  }
+  const publicLinks = [...html.matchAll(/href="(https:\/\/mathboard\.app\/#b=[A-Za-z0-9_-]{22},[A-Za-z0-9_-]{43})"/g)].map(match => match[1])
+  assert.deepEqual(publicLinks, names.map(name => publicShares[name]))
+  const correction = html.match(/<details>\s*<summary>Reveal the worked correction<\/summary>([\s\S]*?)<\/details>/)?.[1] || ''
+  assert.ok(correction.includes(publicShares.solution))
+  assert.ok(!correction.includes(publicShares.challenge))
+  assert.ok(!correction.includes(publicShares.practice))
   for (const name of names) {
     assert.ok(html.includes('/seo/examples/wrong-slope/wrong-slope-' + name + '.mathboard" download'))
     assert.ok(load(name).length > 0)
