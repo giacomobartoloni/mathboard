@@ -29,6 +29,7 @@ import '@mathjax/src/js/input/tex/ams/AmsConfiguration.js'
 import '@mathjax/src/js/input/tex/boldsymbol/BoldsymbolConfiguration.js'
 import '@mathjax/src/js/input/tex/braket/BraketConfiguration.js'
 import '@mathjax/src/js/input/tex/cancel/CancelConfiguration.js'
+import '@mathjax/src/js/input/tex/configmacros/ConfigMacrosConfiguration.js'
 import '@mathjax/src/js/input/tex/extpfeil/ExtpfeilConfiguration.js'
 import '@mathjax/src/js/input/tex/mathtools/MathtoolsConfiguration.js'
 import '@mathjax/src/js/input/tex/newcommand/NewcommandConfiguration.js'
@@ -50,6 +51,7 @@ const TEX_PACKAGES = Object.freeze([
   'boldsymbol',
   'braket',
   'cancel',
+  'configmacros',
   'extpfeil',
   'mathtools',
   'newcommand',
@@ -86,7 +88,12 @@ export function createMathJaxEngine(adaptor) {
      */
     async renderSvg(latex) {
       const doc = mathjax.document('', {
-        InputJax: new TeX({ packages: [...TEX_PACKAGES] }),
+        InputJax: new TeX({
+          packages: [...TEX_PACKAGES],
+          macros: {
+            bm: ['\\boldsymbol{#1}', 1],
+          },
+        }),
         // Standalone Formula SVG: emit glyph paths directly. NewCM dynamic ranges
         // are loaded on demand through MathBoard's Vite-backed same-origin async loader.
         OutputJax: new SVG({
