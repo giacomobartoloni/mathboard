@@ -202,9 +202,24 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   await expect(viewer.getByRole('button', { name: 'Undo' })).toHaveCount(0)
   await expect(viewer.getByRole('button', { name: 'Draw' })).toHaveCount(0)
 
+  // Only synthetic rendered page content, never protocol traces or browser chrome.
+  async function captureVisualEvidence(filename) {
+    await expect.poll(() => Boolean(workingRef?.id && workingRef?.key)).toBe(true)
+    const share = shareLink ? new URL(shareLink) : null
+    const sensitiveValues = [workingRef.id, workingRef.key, shareLink, share?.hash,
+      ...(share?.hash.slice(3).split(',') || [])].filter(Boolean)
+    const frames = page.frames()
+    const visibleText = await Promise.all(frames.map(frame => frame.locator('body').innerText()))
+    expect(visibleText.some(text => sensitiveValues.some(value => text.includes(value))),
+      'Screenshot page text must not contain capabilities or share fragments').toBe(false)
+    expect(frames.some(frame => new URL(frame.url()).hash.startsWith('#b=')),
+      'Share fragment must be cleared before capturing visual evidence').toBe(false)
+    await mkdir(artifactDirectory, { recursive: true })
+    await page.screenshot({ path: join(artifactDirectory, filename), fullPage: true })
+  }
+
   const displayedA = await viewer.getByText(/Displayed version /).textContent()
-  await mkdir(artifactDirectory, { recursive: true })
-  await page.screenshot({ path: join(artifactDirectory, 'quadratic-light-wide.png'), fullPage: true })
+  await captureVisualEvidence('quadratic-light-wide.png')
 
   const viewerCanvas = viewer.getByRole('img', { name: 'Quadratic equations rendered board' })
   expect(await countCanvasInk(viewerCanvas, '#c62828')).toBeGreaterThan(0)
@@ -256,7 +271,7 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   await page.getByLabel('Theme').selectOption('dark')
   await expect(viewer.locator('main')).toHaveClass(/viewer--dark/)
   expect(await countCanvasInk(viewerCanvas, '#c62828')).toBeGreaterThan(0)
-  await page.screenshot({ path: join(artifactDirectory, 'quadratic-dark-wide.png'), fullPage: true })
+  await captureVisualEvidence('quadratic-dark-wide.png')
 
   await page.setViewportSize({ width: 390, height: 844 })
   const compactHostWidth = await page.evaluate(() => ({
@@ -275,7 +290,7 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   const fittedZoom = Number.parseInt((await viewer.getByText(/\d+%/).textContent()).replace('%', ''), 10)
   expect(fittedZoom).toBeGreaterThanOrEqual(60)
   await expect(viewer.getByText(/Displayed version /)).toHaveText(displayedB)
-  await page.screenshot({ path: join(artifactDirectory, 'quadratic-dark-compact.png'), fullPage: true })
+  await captureVisualEvidence('quadratic-dark-compact.png')
 
   await page.getByLabel('Block external navigation').check()
   await viewer.getByRole('button', { name: 'Open in MathBoard' }).click()
@@ -316,7 +331,7 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
 
   const formula = imported.document.objects.find(object => object.latex === 'x^2=4')
   expect(formula).toBeTruthy()
-  await page.screenshot({ path: join(artifactDirectory, 'editable-copy-imported.png'), fullPage: true })
+  await captureVisualEvidence('editable-copy-imported.png')
   const editorCanvas = page.locator('canvas.upper-canvas').first()
   const box = await editorCanvas.boundingBox()
   expect(box).toBeTruthy()
