@@ -204,6 +204,7 @@ function renderBody(c) {
     section(c.relatedTitle, '<ul>' +
       link(c.generalPath, c.generalLabel) +
       link('/examples/graph-linear-function/', c.exampleLabel) +
+      link('/examples/spot-the-wrong-slope/', ({ en: 'Classroom activity: spot the wrong slope', it: 'Attività per la classe: individua l’errore nella pendenza (in inglese)', es: 'Actividad para el aula: identifica el error en la pendiente (en inglés)' })[c.locale]) +
       link('/docs/latex/', c.formulaLabel) +
       link('/resources/', c.resourcesLabel) +
       '</ul>' + (c.note ? '<p class="muted">' + e(c.note) + '</p>' : '') + cta('closing')),
