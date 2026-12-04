@@ -258,6 +258,7 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   await expect(openAction.locator('svg')).toHaveAttribute('aria-hidden', 'true')
   await expect(openAction).toHaveText('')
   await expect(viewer.getByRole('heading', { name: 'Quadratic equations' })).toHaveCount(0)
+  await expect(viewer.getByText('Version details')).toHaveCount(0)
 
   await page.setViewportSize({ width: 610, height: 900 })
   const [rootBounds, wordmarkBounds, actionsBounds, openBounds, zoomBounds] = await Promise.all([
@@ -274,6 +275,24 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   expect(zoomBounds.x).toBeCloseTo(rootBounds.x + 12, 0)
   expect(zoomBounds.width).toBeLessThan(rootBounds.width * 0.8)
   await page.setViewportSize({ width: 1280, height: 900 })
+
+  await expect.poll(() => Boolean(workingRef?.id && workingRef?.key)).toBe(true)
+  const boardBeforeViewControls = await observeWorkingBoard(workingRef)
+  expect(boardBeforeViewControls.isError).toBeUndefined()
+  const versionBeforeViewControls = boardBeforeViewControls.structuredContent.version
+  const callsBeforeViewControls = viewerToolCalls.length
+
+  const fitControl = viewer.getByRole('button', { name: 'Fit to board' })
+  await expect(fitControl).toBeVisible()
+  await expect(fitControl.locator('svg')).toHaveAttribute('data-icon', 'arrows-to-dot')
+  await expect(fitControl).toHaveText('')
+  await expect(viewer.getByRole('button', { name: 'Enter fullscreen' })).toBeVisible()
+  await viewer.getByRole('button', { name: 'Enter fullscreen' }).click()
+  await expect(viewer.locator('main')).toHaveClass(/viewer--fullscreen/)
+  await expect(page.getByLabel('Display mode')).toHaveValue('fullscreen')
+  await viewer.getByRole('button', { name: 'Exit fullscreen' }).click()
+  await expect(viewer.locator('main')).toHaveClass(/viewer--inline/)
+  await expect(page.getByLabel('Display mode')).toHaveValue('inline')
 
   await expect(viewer.getByText('Formula: x^2-4=0')).toHaveCount(1)
   await expect(viewer.getByText('Formula: (x-2)(x+2)=0')).toHaveCount(1)
@@ -310,9 +329,6 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
     await page.screenshot({ path: join(artifactDirectory, filename), fullPage: true })
   }
 
-  const displayedA = await viewer.getByText(/Displayed version /).textContent()
-
-  const callsBeforeViewControls = viewerToolCalls.length
   const resetZoom = viewer.getByRole('button', { name: /Reset zoom to 100%/ })
   await viewer.getByRole('button', { name: 'Zoom out' }).click()
   await resetZoom.click()
@@ -331,14 +347,14 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
     sourcePosition: { x: 220, y: 180 },
     targetPosition: { x: 250, y: 205 },
   })
-  await expect(viewer.getByText(/Displayed version /)).toHaveText(displayedA)
+  const initialCanvasFrame = await canvasFrameFingerprint(viewerCanvas)
   const readOnlyClient = new Client({ name: 'MathBoard read-only audit', version: '1.0.0' })
   try {
     await readOnlyClient.connect(new StreamableHTTPClientTransport(new URL(`${hostOrigin}/mcp`)))
     const observed = await readOnlyClient.callTool({ name: 'mathboard_observe', arguments: { ref: workingRef } })
     expect(observed.isError).toBeUndefined()
     expect(observed.structuredContent.objects).toHaveLength(7)
-    expect(observed.structuredContent.version).toBe(displayedA.replace('Displayed version ', ''))
+    expect(observed.structuredContent.version).toBe(versionBeforeViewControls)
   } finally {
     await readOnlyClient.close()
   }
@@ -347,18 +363,18 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   await viewerResponseMode.selectOption('failed-refresh')
   await viewer.getByRole('button', { name: 'Refresh' }).click()
   await expect(viewer.getByRole('alert')).toContainText('last successfully rendered board is still displayed')
-  await expect(viewer.getByText(/Displayed version /)).toHaveText(displayedA)
+  expect(await canvasFrameFingerprint(viewerCanvas)).toBe(initialCanvasFrame)
   await viewerResponseMode.selectOption('invalid-plot')
   await viewer.getByRole('button', { name: 'Refresh' }).click()
   await expect(viewer.getByRole('alert')).toContainText('(unsupported_expression)')
   await expect(viewer.getByText('Formula: x^2-4=0')).toHaveCount(1)
-  await expect(viewer.getByText(/Displayed version /)).toHaveText(displayedA)
+  expect(await canvasFrameFingerprint(viewerCanvas)).toBe(initialCanvasFrame)
   await viewerResponseMode.selectOption('real')
 
   await page.getByRole('button', { name: 'Change equation through MCP' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'viewer stays on its displayed version' })).toBeVisible()
-  await expect(viewer.getByText(/Displayed version /)).toHaveText(displayedA)
   await expect(viewer.getByText('Formula: x^2-4=0')).toHaveCount(1)
+  expect(await canvasFrameFingerprint(viewerCanvas)).toBe(initialCanvasFrame)
 
   await viewer.getByRole('button', { name: 'Open in MathBoard' }).click()
   await expect(viewer.getByRole('alert')).toContainText('Refresh before publishing')
@@ -367,10 +383,9 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
 
   await viewer.getByRole('button', { name: 'Refresh' }).click()
   await expect(viewer.getByText('Formula: x^2=4')).toHaveCount(1)
-  const displayedB = await viewer.getByText(/Displayed version /).textContent()
-  expect(displayedB).not.toBe(displayedA)
   const boardBeforeAppearance = await observeWorkingBoard(workingRef)
   expect(boardBeforeAppearance.isError).toBeUndefined()
+  expect(boardBeforeAppearance.structuredContent.version).not.toBe(versionBeforeViewControls)
   await captureVisualEvidence('quadratic-light-wide.png')
   const wideZoom = await viewer.getByText(/\d+%/).textContent()
   const viewCallsBeforeAppearance = viewerToolCalls.length
@@ -421,7 +436,6 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   await expect(viewer.getByText(/\d+%/)).not.toHaveText(zoomedLevel)
   const fittedZoom = Number.parseInt((await viewer.getByText(/\d+%/).textContent()).replace('%', ''), 10)
   expect(fittedZoom).toBeGreaterThanOrEqual(60)
-  await expect(viewer.getByText(/Displayed version /)).toHaveText(displayedB)
   await captureVisualEvidence('quadratic-chalkboard-compact.png')
   const compactZoom = await viewer.getByText(/\d+%/).textContent()
 
@@ -619,20 +633,20 @@ test('a late publication result stays attached to its displayed board version', 
     if (frame === page.mainFrame() && new URL(frame.url()).hash.startsWith('#b=')) openedShare = frame.url()
   })
   const viewer = await openQuadraticViewer(page)
-  const versionA = (await viewer.getByText(/Displayed version /).textContent()).replace('Displayed version ', '')
 
   await page.getByLabel('Block external navigation').check()
   await page.getByLabel('Viewer response (local test only)').selectOption('delay-publish-result')
   await viewer.getByRole('button', { name: 'Open in MathBoard' }).click()
   await expect(page.getByRole('button', { name: 'Release delayed publication result' })).toBeVisible()
-  expect(calls.filter(call => call.name === 'mathboard_publish_share').map(call => call.version)).toEqual([versionA])
+  const initialPublishCalls = calls.filter(call => call.name === 'mathboard_publish_share')
+  expect(initialPublishCalls).toHaveLength(1)
+  const firstPublishCall = initialPublishCalls[0]
+  expect(firstPublishCall.version).toBeTruthy()
 
   await page.getByRole('button', { name: 'Change equation through MCP' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Remote version' })).toBeVisible()
   await viewer.getByRole('button', { name: 'Refresh' }).click()
   await expect(viewer.getByText('Formula: x^2=4')).toHaveCount(1)
-  const versionB = (await viewer.getByText(/Displayed version /).textContent()).replace('Displayed version ', '')
-  expect(versionB).not.toBe(versionA)
 
   await page.getByRole('button', { name: 'Release delayed publication result' }).click()
   await expect(viewer.getByRole('button', { name: 'Open in MathBoard' })).toBeVisible()
@@ -644,7 +658,8 @@ test('a late publication result stays attached to its displayed board version', 
   await expect.poll(() => openedShare !== '').toBe(true)
   const publishCalls = calls.filter(call => call.name === 'mathboard_publish_share')
   expect(publishCalls).toHaveLength(2)
-  expect(publishCalls[1].version).toBe(versionB)
+  expect(publishCalls[1].version).toBeTruthy()
+  expect(publishCalls[1].version).not.toBe(firstPublishCall.version)
 
   const link = new URL(openedShare)
   const [, shareId, shareKey] = /^#b=([A-Za-z0-9_-]{22}),([A-Za-z0-9_-]{43})$/.exec(link.hash) || []
@@ -655,9 +670,8 @@ test('a late publication result stays attached to its displayed board version', 
   expect(snapshot.objects.find(object => object.type === 'formula')?.latex).toBe('x^2=4')
 })
 
-test('a failed canvas render keeps the previously displayed committed version', async ({ page }) => {
+test('a failed canvas render retains the last-good frame until retry', async ({ page }) => {
   const viewer = await openQuadraticViewer(page)
-  const versionA = await viewer.getByText(/Displayed version /).textContent()
   const boardCanvas = viewer.getByRole('img', { name: 'Quadratic equations rendered board' })
   const frameA = await canvasFrameFingerprint(boardCanvas)
 
@@ -679,14 +693,13 @@ test('a failed canvas render keeps the previously displayed committed version', 
 
   await viewer.getByRole('button', { name: 'Refresh' }).click()
   await expect(viewer.getByRole('alert')).toContainText('last successfully rendered board is still displayed')
-  await expect(viewer.getByText(/Displayed version /)).toHaveText(versionA)
   await expect(viewer.getByText('Formula: x^2-4=0')).toHaveCount(1)
   await expect(viewer.getByText('Formula: x^2=4')).toHaveCount(0)
   expect(await canvasFrameFingerprint(boardCanvas)).toBe(frameA)
 
   await viewer.getByRole('button', { name: 'Refresh' }).click()
   await expect(viewer.getByText('Formula: x^2=4')).toHaveCount(1)
-  await expect(viewer.getByText(/Displayed version /)).not.toHaveText(versionA)
+  expect(await canvasFrameFingerprint(boardCanvas)).not.toBe(frameA)
 })
 
 test('host cancellation ends the initial load and Refresh recovers through the real MCP endpoint', async ({ page }) => {
@@ -718,7 +731,6 @@ test('replacing the local viewer tears down the old Vue view and keeps one publi
 
   await createButton.click()
   await expect(viewer.getByRole('img', { name: 'Quadratic equations rendered board' })).toBeVisible()
-  const firstVersion = await viewer.getByText(/Displayed version /).textContent()
   await viewer.getByRole('main').evaluate(element => {
     const observer = new MutationObserver(() => {
       if (element.isConnected) return
@@ -728,8 +740,10 @@ test('replacing the local viewer tears down the old Vue view and keeps one publi
     observer.observe(element.parentNode, { childList: true })
   })
   await createButton.click()
-  await expect(viewer.getByText(/Displayed version /)).not.toHaveText(firstVersion)
   await expect.poll(() => teardownCount).toBe(1)
+  await expect(page.getByRole('status').filter({ hasText: 'committed board is displayed' }))
+    .toContainText('in the sandboxed viewer')
+  await expect(viewer.getByText('Formula: x^2-4=0')).toHaveCount(1)
 
   await page.getByLabel('Block external navigation').check()
   await viewer.getByRole('button', { name: 'Open in MathBoard' }).click()

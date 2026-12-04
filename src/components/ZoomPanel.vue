@@ -28,7 +28,9 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
     <span v-if="showFit || showHistory" class="divider" aria-hidden="true"></span>
     <div v-if="showFit" class="control-group" role="group" aria-label="Board layout">
       <button class="zoom-button fit-button" type="button" aria-label="Fit to board" title="Fit to board"
-        :disabled="disabled" @click="$emit('fit')">Fit</button>
+        :disabled="disabled" @click="$emit('fit')">
+        <font-awesome-icon aria-hidden="true" :icon="['fas', 'arrows-to-dot']" />
+      </button>
     </div>
     <span v-if="showHistory" class="divider" aria-hidden="true"></span>
     <div v-if="showHistory" class="control-group" role="group" aria-label="History">

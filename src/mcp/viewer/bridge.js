@@ -33,5 +33,8 @@ export function createViewerBridge(onTeardown) {
       await app.connect(transport)
       dispatch('ready', app.getHostContext())
     },
+    requestDisplayMode(mode) {
+      return app.requestDisplayMode({ mode })
+    },
   }
 }

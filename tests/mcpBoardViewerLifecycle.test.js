@@ -176,6 +176,18 @@ test('theme changes retain the displayed version and viewport transform', () => 
   assert.deepEqual(viewer.canvas.viewportTransform, viewportTransform)
 })
 
+test('fullscreen support follows available display modes from the host', () => {
+  const viewer = makeViewer()
+
+  assert.equal(viewer.fullscreenSupported, false)
+  component.methods.applyHostContext.call(viewer, { availableDisplayModes: ['inline', 'fullscreen'] })
+  assert.equal(viewer.fullscreenSupported, true)
+  component.methods.applyHostContext.call(viewer, { displayMode: 'fullscreen' })
+  assert.equal(viewer.fullscreenSupported, true)
+  component.methods.applyHostContext.call(viewer, { availableDisplayModes: ['inline'] })
+  assert.equal(viewer.fullscreenSupported, false)
+})
+
 test('fit keeps board content inside the clear area beneath viewer overlays', () => {
   const viewer = makeViewer()
   viewer.canvas.getWidth = () => 1280

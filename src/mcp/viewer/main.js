@@ -8,14 +8,14 @@ import { createApp } from 'vue'
 import { library } from '@fortawesome/fontawesome-svg-core'
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome'
 import {
-  faArrowUpRightFromSquare, faArrowsRotate, faChalkboard, faMoon, faSun,
+  faArrowUpRightFromSquare, faArrowsRotate, faArrowsToDot, faChalkboard, faCompress, faExpand, faMoon, faSun,
 } from '@fortawesome/free-solid-svg-icons'
 import '../../styles/chromeTokens.css'
 import '@fontsource/satisfy/400.css'
 import McpBoardViewer from './McpBoardViewer.vue'
 import { createViewerBridge } from './bridge.js'
 
-library.add(faArrowUpRightFromSquare, faArrowsRotate, faChalkboard, faMoon, faSun)
+library.add(faArrowUpRightFromSquare, faArrowsRotate, faArrowsToDot, faChalkboard, faCompress, faExpand, faMoon, faSun)
 
 let disposal
 const teardown = () => {

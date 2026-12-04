@@ -15,6 +15,7 @@ import './host.css'
 
 const VIEWER_ORIGIN = 'http://127.0.0.1:8788'
 const RESOURCE_MIME_TYPE = 'text/html;profile=mcp-app'
+const AVAILABLE_DISPLAY_MODES = ['inline', 'fullscreen']
 const host = document.querySelector('#mcp-dev-host')
 host.innerHTML = `
   <main class="host-page">
@@ -159,13 +160,19 @@ async function startSandbox(showResult, ref) {
     hostContext: {
       theme: themeChoice.value,
       displayMode: displayChoice.value,
-      availableDisplayModes: ['inline', 'fullscreen'],
+      availableDisplayModes: AVAILABLE_DISPLAY_MODES,
       containerDimensions: { maxWidth: 1120, maxHeight: 760 },
       platform: 'web',
       userAgent: 'MathBoard local MCP Apps host',
     },
   })
   bridge = nextBridge
+  nextBridge.onrequestdisplaymode = async ({ mode }) => {
+    const actualMode = AVAILABLE_DISPLAY_MODES.includes(mode) ? mode : displayChoice.value
+    displayChoice.value = actualMode
+    nextBridge.setHostContext({ displayMode: actualMode })
+    return { mode: actualMode }
+  }
 
   nextBridge.oncalltool = async params => {
     if (!appTools.has(params.name)) {

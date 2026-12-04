@@ -45,22 +45,19 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       :show-history="false"
       :show-fit="true"
       :show-shortcuts="false"
-      :fullscreen-supported="false"
+      :is-fullscreen="displayMode === 'fullscreen'"
+      :fullscreen-supported="fullscreenSupported"
       :disabled="!hasBoard"
       @zoom-out="zoomBy(1 / 1.2)"
       @reset-zoom="resetZoom"
       @zoom-in="zoomBy(1.2)"
       @fit="fitToBoard"
       @cycle-theme="cycleTheme"
+      @toggle-fullscreen="toggleFullscreen"
     />
 
     <footer class="viewer__footer">
       <span v-if="hasBoard" class="viewer__pan-hint">Drag the board to pan · Zoom controls change the view only</span>
-      <details v-if="displayedVersion" class="viewer__version">
-        <summary>Version details</summary>
-        <code>Displayed version {{ displayedVersion }}</code>
-      </details>
-      <span v-else>No version loaded</span>
     </footer>
   </main>
 </template>
@@ -103,6 +100,7 @@ export default {
       themeName: 'light',
       themeMode: 'automatic',
       displayMode: 'inline',
+      fullscreenSupported: false,
       loading: false,
       publishing: false,
       status: '',
@@ -192,7 +190,22 @@ export default {
       if (this.themeMode === 'automatic' && (context.theme === 'dark' || context.theme === 'light')) {
         this.setTheme(context.theme)
       }
+      if (Array.isArray(context.availableDisplayModes)) {
+        this.fullscreenSupported = context.availableDisplayModes.includes('fullscreen')
+      }
       if (['inline', 'fullscreen', 'pip'].includes(context.displayMode)) this.displayMode = context.displayMode
+    },
+    async toggleFullscreen() {
+      if (!this.fullscreenSupported || typeof this.host.requestDisplayMode !== 'function') return
+      const mode = this.displayMode === 'fullscreen' ? 'inline' : 'fullscreen'
+      try {
+        const result = await this.host.requestDisplayMode(mode)
+        if (!this.destroyed && ['inline', 'fullscreen', 'pip'].includes(result?.mode)) {
+          this.applyHostContext({ displayMode: result.mode })
+        }
+      } catch {
+        if (!this.destroyed) this.setStatus('The host could not change the viewer display mode. Try again.', true)
+      }
     },
     onToolInput(event) {
       if (this.destroyed) return
@@ -699,8 +712,6 @@ button { font: inherit; }
 .viewer__actions .viewer__primary { border-color: var(--selected-bg); color: var(--selected-text); background: var(--selected-bg); font-weight: 650; }
 .viewer__actions .viewer__primary:hover:not(:disabled) { filter: brightness(1.08); }
 .viewer__footer { position: absolute; z-index: 20; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); display: flex; align-items: center; justify-content: flex-end; gap: 10px; color: var(--text-muted); font-size: 0.75rem; overflow-wrap: anywhere; pointer-events: auto; }
-.viewer__version summary { cursor: pointer; color: var(--text-secondary); }
-.viewer__version code { display: block; max-width: 100%; padding-top: 5px; overflow-wrap: anywhere; color: var(--text-muted); font-size: 0.7rem; }
 .viewer--pip .viewer__header { top: 8px; left: 8px; right: 8px; }
 .viewer--pip .viewer__pan-hint { display: none; }
 @media (max-width: 720px) {
