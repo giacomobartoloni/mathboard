@@ -93,6 +93,8 @@ export default {
       publicationRecovery: null,
       publicationUnknown: false,
       renderGeneration: 0,
+      renderAbortController: null,
+      capabilityGeneration: 0,
       resizeObserver: null,
       panState: null,
       destroyed: false,
@@ -122,19 +124,32 @@ export default {
     this.host.events.addEventListener('ready', this.onHostReady)
   },
   beforeUnmount() {
-    this.destroyed = true
-    this.renderGeneration += 1
-    this.resizeObserver?.disconnect()
-    this.host.events.removeEventListener('toolinput', this.onToolInput)
-    this.host.events.removeEventListener('toolresult', this.onToolResult)
-    this.host.events.removeEventListener('toolcancelled', this.onToolCancelled)
-    this.host.events.removeEventListener('hostcontextchanged', this.onHostContextChanged)
-    this.host.events.removeEventListener('ready', this.onHostReady)
-    this.canvas?.dispose()
-    this.canvas = null
-    this.objects = []
+    return this.dispose()
   },
   methods: {
+    async dispose() {
+      if (this.destroyed) return
+      this.destroyed = true
+      this.invalidateRender()
+      this.resizeObserver?.disconnect()
+      this.host.events.removeEventListener('toolinput', this.onToolInput)
+      this.host.events.removeEventListener('toolresult', this.onToolResult)
+      this.host.events.removeEventListener('toolcancelled', this.onToolCancelled)
+      this.host.events.removeEventListener('hostcontextchanged', this.onHostContextChanged)
+      this.host.events.removeEventListener('ready', this.onHostReady)
+      const canvas = this.canvas
+      this.canvas = null
+      this.objects = []
+      await canvas?.dispose()
+    },
+    invalidateRender() {
+      this.renderAbortController?.abort()
+      this.renderAbortController = null
+      return ++this.renderGeneration
+    },
+    publicationIsCurrent(generation) {
+      return !this.destroyed && generation === this.capabilityGeneration
+    },
     onHostReady(event) {
       this.applyHostContext(event.detail || {})
     },
@@ -146,6 +161,7 @@ export default {
       if (['inline', 'fullscreen', 'pip'].includes(context.displayMode)) this.displayMode = context.displayMode
     },
     onToolInput(event) {
+      if (this.destroyed) return
       const ref = event.detail?.arguments?.ref
       if (!ref || typeof ref.id !== 'string' || typeof ref.key !== 'string') {
         this.setStatus('The host did not provide a valid working-board capability.', true)
@@ -153,6 +169,8 @@ export default {
       }
       const changedBoard = this.boardRef && (this.boardRef.id !== ref.id || this.boardRef.key !== ref.key)
       if (changedBoard) {
+        this.capabilityGeneration += 1
+        this.publishing = false
         this.displayedBoardId = ''
         this.pendingShareUrl = ''
         this.pendingShareVersion = ''
@@ -160,21 +178,22 @@ export default {
         this.publicationUnknown = false
         this.setStatus('Loading the selected working board…')
       }
-      this.renderGeneration += 1
+      this.invalidateRender()
       this.loading = true
       this.boardRef = { id: ref.id, key: ref.key }
     },
     async onToolResult(event) {
+      if (this.destroyed || !this.boardRef) return
       const result = event.detail
       if (result?.isError) {
-        this.renderGeneration += 1
+        this.invalidateRender()
         this.loading = false
         this.setStatus('The board could not be loaded. Check access and refresh.', true)
         return
       }
       const value = result?.structuredContent
       if (!value?.document || typeof value.version !== 'string') {
-        this.renderGeneration += 1
+        this.invalidateRender()
         this.loading = false
         this.setStatus('The board could not be loaded. Check access and refresh.', true)
         return
@@ -182,7 +201,8 @@ export default {
       await this.renderDocument(value.document, value.version)
     },
     onToolCancelled() {
-      this.renderGeneration += 1
+      if (this.destroyed) return
+      this.invalidateRender()
       this.loading = false
       this.setStatus('The host cancelled loading this board. The last displayed version is unchanged.', true)
     },
@@ -191,7 +211,11 @@ export default {
       this.statusIsError = isError
     },
     async renderDocument(rawDocument, version) {
-      const generation = ++this.renderGeneration
+      if (this.destroyed) return
+      const generation = this.invalidateRender()
+      const controller = new AbortController()
+      this.renderAbortController = controller
+      const { signal } = controller
       this.loading = true
       this.setStatus('Preparing committed board…')
       let prepared
@@ -199,6 +223,11 @@ export default {
       let swapped = false
       try {
         prepared = await materializeBoardDocument(rawDocument, {
+          beforeNode: () => signal.throwIfAborted(),
+          buildPlot: async spec => {
+            const { buildPlotObject } = await import('../../plots/buildPlotObject.js')
+            return buildPlotObject(spec, { signal })
+          },
           buildFormula: spec => buildFormulaFromSemanticSpec(spec, {
             render: input => this.formulaRenderer.render(input),
             defaultInk: BOARD_THEMES[this.themeName].defaultInk,
@@ -297,6 +326,8 @@ export default {
             ? `Refresh failed. The previous board data is retained, but its canvas could not be redrawn. Try refreshing again.${category}`
             : `Refresh failed. The last successfully rendered board is still displayed.${category}`
           : `This board could not be rendered. Check its formulas and plots, then refresh.${category}`, true)
+      } finally {
+        if (this.renderAbortController === controller) this.renderAbortController = null
       }
     },
     disposeObjects(objects) {
@@ -413,7 +444,7 @@ export default {
       canvas.renderAll()
     },
     async refresh() {
-      if (!this.boardRef || this.loading) return
+      if (this.destroyed || !this.boardRef || this.loading) return
       const requestRef = { id: this.boardRef.id, key: this.boardRef.key }
       const requestGeneration = this.renderGeneration
       const requestIsCurrent = () => !this.destroyed
@@ -447,19 +478,26 @@ export default {
       }
     },
     async openEditableCopy() {
-      if (this.publishing || !this.boardRef || !this.displayedVersion
+      if (this.destroyed || this.loading || this.publishing || !this.boardRef || !this.displayedVersion
         || this.displayedBoardId !== this.boardRef.id) return
-      if (this.publicationUnknown) {
-        if (this.publicationRecovery) await this.checkPublication()
-        return
+      if (this.publicationUnknown && !this.publicationRecovery) return
+      const generation = this.capabilityGeneration
+      this.publishing = true
+      try {
+        if (this.publicationUnknown) {
+          await this.checkPublication(generation)
+        } else if (this.pendingShareUrl && this.pendingShareVersion === this.displayedVersion) {
+          await this.openPublishedShare(this.displayedVersion, generation)
+        } else {
+          await this.publishDisplayedVersion(generation)
+        }
+      } finally {
+        if (this.publicationIsCurrent(generation)) this.publishing = false
       }
-      if (this.pendingShareUrl && this.pendingShareVersion === this.displayedVersion) {
-        await this.openPublishedShare(this.displayedVersion)
-        return
-      }
+    },
+    async publishDisplayedVersion(generation) {
       const requestRef = { id: this.boardRef.id, key: this.boardRef.key }
       const requestedVersion = this.displayedVersion
-      this.publishing = true
       this.setStatus('Publishing the displayed committed version…')
       try {
         const result = await this.host.app.callServerTool({
@@ -469,8 +507,8 @@ export default {
             expectedVersion: requestedVersion,
           },
         })
+        if (!this.publicationIsCurrent(generation)) return
         if (result.isError) {
-          this.publishing = false
           const error = result.structuredContent?.error
           if (error?.code === 'stale_version') {
             this.setStatus('The working board changed after this version was displayed. Refresh before publishing.', true)
@@ -497,25 +535,21 @@ export default {
         }
         const shareUrl = result.structuredContent?.shareUrl
         if (typeof shareUrl !== 'string') throw new Error('invalid_share_response')
-        if (this.boardRef.id !== requestRef.id || this.displayedVersion !== requestedVersion) {
-          this.publishing = false
+        if (this.displayedVersion !== requestedVersion) {
           this.setStatus('An immutable snapshot for an earlier displayed version was published. It was not opened.', true)
           return
         }
         this.pendingShareUrl = shareUrl
         this.pendingShareVersion = requestedVersion
-        this.publishing = false
-        await this.openPublishedShare(requestedVersion)
+        await this.openPublishedShare(requestedVersion, generation)
       } catch {
-        this.publishing = false
+        if (!this.publicationIsCurrent(generation)) return
         this.publicationUnknown = true
         this.setStatus('The publication outcome is unknown. Do not retry until its status can be read back.', true)
       }
     },
-    async checkPublication() {
-      if (!this.publicationRecovery || this.publishing) return
+    async checkPublication(generation) {
       const recovery = this.publicationRecovery
-      this.publishing = true
       this.setStatus('Reading back the immutable share before any retry…')
       try {
         const result = await this.host.app.callServerTool({
@@ -526,6 +560,7 @@ export default {
             publication: { id: recovery.publication.id, key: recovery.publication.key },
           },
         })
+        if (!this.publicationIsCurrent(generation)) return
         if (result.isError) {
           this.setStatus('Publication status could not be confirmed. Check again before retrying.', true)
           return
@@ -534,10 +569,10 @@ export default {
         if (value?.published === true && typeof value.shareUrl === 'string') {
           this.publicationRecovery = null
           this.publicationUnknown = false
-          if (this.boardRef?.id === recovery.sourceBoardId && this.displayedVersion === recovery.expectedVersion) {
+          if (this.displayedVersion === recovery.expectedVersion) {
             this.pendingShareUrl = value.shareUrl
             this.pendingShareVersion = recovery.expectedVersion
-            await this.openPublishedShare(recovery.expectedVersion)
+            await this.openPublishedShare(recovery.expectedVersion, generation)
           } else {
             this.setStatus('A share for an earlier displayed version was confirmed. It was not opened.', true)
           }
@@ -553,19 +588,22 @@ export default {
         }
         throw new Error('invalid_publication_readback')
       } catch {
+        if (!this.publicationIsCurrent(generation)) return
         this.setStatus('Publication status could not be confirmed. Check again before retrying.', true)
-      } finally {
-        this.publishing = false
       }
     },
-    async openPublishedShare(version) {
-      if (!this.pendingShareUrl || this.pendingShareVersion !== version
-        || this.displayedVersion !== version) return
+    async openPublishedShare(version, generation) {
+      const canOpen = () => this.publicationIsCurrent(generation) && !this.loading
+        && this.displayedVersion === version && this.pendingShareVersion === version
+        && Boolean(this.pendingShareUrl)
+      if (!canOpen()) return
       try {
         const result = await this.host.app.openLink({ url: this.pendingShareUrl })
+        if (!canOpen()) return
         if (result?.isError) this.setStatus('The share is ready, but the host blocked opening it. Activate Open editable copy to try again.')
         else this.setStatus('Opening the editable MathBoard copy…')
       } catch {
+        if (!canOpen()) return
         this.setStatus('The share is ready, but the host could not open it. Activate Open editable copy to try again.')
       }
     },
