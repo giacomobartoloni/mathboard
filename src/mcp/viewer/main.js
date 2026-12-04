@@ -8,9 +8,22 @@ import { createApp } from 'vue'
 import McpBoardViewer from './McpBoardViewer.vue'
 import { createViewerBridge } from './bridge.js'
 
-const host = createViewerBridge()
-createApp(McpBoardViewer, { host }).mount('#app')
-host.connect().catch(() => {
+let disposal
+const teardown = () => {
+  if (!disposal) {
+    disposal = component.dispose()
+    viewer.unmount()
+  }
+  return disposal
+}
+
+const host = createViewerBridge(teardown)
+const viewer = createApp(McpBoardViewer, { host })
+const component = viewer.mount('#app')
+host.connect().catch(async () => {
+  if (disposal) return
+  await teardown().catch(() => {})
+  await host.app.close().catch(() => {})
   const app = document.querySelector('#app')
   if (app) app.textContent = 'The MathBoard viewer could not connect to its host.'
 })
