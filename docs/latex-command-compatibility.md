@@ -55,7 +55,8 @@ validation/UX issue is tracked separately in
 ## Verification
 
 - Unit: `npm run test:unit` exercises both KaTeX acceptance and MathJax
-  output, including exact SVG equivalence of `\bm` and `\boldsymbol` for the
+  output, including SVG equivalence of `\bm` and `\boldsymbol` (ignoring source-only
+  `data-latex` metadata) for the
   tested Latin, Greek, operator, grouped and recurrence expressions, and a
   structural `menclose` check for the cancel variants.
 - Browser: `npm run test:e2e` checks the KaTeX modal, Fabric vector
