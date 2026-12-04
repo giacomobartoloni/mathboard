@@ -683,6 +683,7 @@ button { font: inherit; }
 .viewer__viewport--panning { cursor: grabbing; }
 .viewer__viewport .canvas-container { position: absolute !important; inset: 0; }
 .viewer__viewport canvas { display: block; }
+.viewer .zoom-panel { width: max-content; }
 .viewer__empty, .viewer__loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 8px; padding: 20px; color: var(--text-secondary); text-align: center; pointer-events: none; }
 .viewer__sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .viewer__empty strong { color: var(--text-primary); }
@@ -702,9 +703,11 @@ button { font: inherit; }
   .viewer__header { flex-direction: column; gap: 8px; }
   .viewer__title-group { align-items: flex-start; flex-direction: column; gap: 6px; }
   .viewer h1 { max-width: 90vw; }
-  .viewer__actions { width: 100%; gap: 6px; }
-  .viewer__actions .viewer__primary { flex: 1 1 180px; }
+  .viewer__actions { width: max-content; max-width: 100%; flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
   .viewer__footer { right: 12px; bottom: max(68px, calc(env(safe-area-inset-bottom) + 60px)); }
   .viewer__pan-hint { display: none; }
+}
+@media (max-width: 600px) {
+  .viewer .zoom-panel { right: auto; justify-content: flex-start; }
 }
 </style>
