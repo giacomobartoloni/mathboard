@@ -48,6 +48,9 @@ jobs:
       - name: Assert production has no development instrumentation
         run: npm run assert:no-e2e-hook
 
+      - name: Production MCP isolation
+        run: node --test tests/integration/productionMcpIsolation.test.js
+
   e2e:
     name: E2E (Chromium)
     runs-on: ubuntu-latest
