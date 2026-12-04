@@ -69,6 +69,12 @@ test('official Client initializes Streamable HTTP and discovers typed model and 
   assert.deepEqual(checkPublication._meta.ui.visibility, ['app'])
   assert.equal(typeof create.inputSchema.properties.title.type, 'string')
   assert.equal(create.inputSchema.properties.title.maxLength, 200)
+  const update = tools.find(tool => tool.name === 'mathboard_update')
+  const patch = update.inputSchema.properties.patch.properties
+  assert.ok(patch.left && patch.top && patch.opacity)
+  assert.equal(Object.hasOwn(patch, 'originX'), false)
+  assert.equal(Object.hasOwn(patch, 'originY'), false)
+  assert.deepEqual(patch.color.enum, ['auto', '#2563eb', '#dc2626', '#16a34a', '#9333ea'])
 })
 
 test('official resource discovery and read returns the first-party MCP Apps bundle and exact CSP origin', async () => {
@@ -235,4 +241,27 @@ test('app-only publish returns a local immutable MathBoard link using the existi
   const { tools } = await client.listTools()
   const publishTool = tools.find(tool => tool.name === 'mathboard_publish_share')
   assert.deepEqual(publishTool._meta.ui.visibility, ['app'])
+})
+
+
+test('creation origins remain supported and invalid semantic patches do not commit', async () => {
+  const created = await createBoard('Semantic contract fixture')
+  const committed = value(await call('mathboard_create_many', {
+    ref: created.ref,
+    expectedVersion: created.version,
+    specs: [{ type: 'formula', latex: 'x=2', originX: 'left', originY: 'top' }],
+  }))
+  const args = { ref: created.ref, expectedVersion: committed.version, objectId: committed.objects[0].id }
+  const invalid = await call('mathboard_update', { ...args, patch: { fill: null } })
+  assert.equal(invalid.isError, true)
+  assert.equal(invalid.structuredContent.error.code, 'invalid_arguments')
+  assert.equal(invalid.content.some(block => block.text?.includes(created.ref.key)), false)
+
+  const invalidOrigin = await call('mathboard_update', { ...args, patch: { originX: 'left' } })
+  assert.equal(invalidOrigin.isError, true)
+  const invalidColor = await call('mathboard_update', { ...args, patch: { color: 'not-a-plot-color' } })
+  assert.equal(invalidColor.isError, true)
+  const observed = value(await call('mathboard_observe', { ref: created.ref }))
+  assert.equal(observed.version, committed.version)
+  assert.deepEqual(observed.objects, committed.objects)
 })
