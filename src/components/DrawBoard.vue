@@ -39,13 +39,14 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 import { workspaceSafeArea } from "../board/layout/workspaceSafeArea.js";
 import { markRaw, toRaw } from "vue";
 import { plotSemanticProps } from '../plots/plotSpec.js';
-import { Canvas, Pattern, PencilBrush, Shadow, InteractiveFabricObject, ActiveSelection, Group } from "fabric";
+import { Canvas, PencilBrush, Shadow, InteractiveFabricObject, ActiveSelection, Group } from "fabric";
 import { wheelZoomLevel } from "../board/viewport/wheelZoom.js";
 import * as fabric from "fabric";
 import fabricStaticCanvas from "./fabricStaticCanvas";
 import { paletteColorFromSelection, syncObjectAutoInk } from "../config/colors";
 import { BOARD_THEMES, INK_MODE_AUTO, INK_MODE_FIXED, normalizeBoardTheme } from "../config/themes";
 import { extendedShapeInkPatch } from '../board/objects/shapeInk.js';
+import { createBoardGridPattern } from '../board/presentation/createBoardGridPattern.js';
 import { buildFormulaFromSemanticSpec } from "../formulas/buildFormulaFromSemanticSpec.js";
 import { BoardController, BOARD_CONTROLLER_ERROR_CODES } from "../board/BoardController.js";
 import { BoardLifecycle } from "../board/BoardLifecycle.js";
@@ -125,7 +126,6 @@ const CANVAS_EVENTS = [
   "dragover", "dragenter", "dragleave", "drop"
 ];
 
-const GRID_SIZE = 40;
 // Ink colors deliberately omitted: the default ink follows the active board theme
 // for objects created afterwards (see boardThemeConfig().defaultInk).
 const DEFAULT_BRUSH_CONFIG = {
@@ -402,39 +402,8 @@ export default {
       canvas.width = canvas.offsetWidth;
       canvas.height = canvas.offsetHeight;
     },
-    createGridPattern() {
-      const patternCanvas = document.createElement('canvas');
-      const ctx = patternCanvas.getContext('2d');
-
-      patternCanvas.width = GRID_SIZE;
-      patternCanvas.height = GRID_SIZE;
-
-      // Board theme drives the board background and grid colors.
-      ctx.fillStyle = this.boardThemeConfig.background;
-      ctx.fillRect(0, 0, GRID_SIZE, GRID_SIZE);
-
-      ctx.strokeStyle = this.boardThemeConfig.grid;
-      ctx.lineWidth = 1;
-      
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(0, GRID_SIZE);
-      ctx.stroke();
-      
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(GRID_SIZE, 0);
-      ctx.stroke();
-      
-      return patternCanvas;
-    },
     setBackgroundPattern() {
-      const pattern = new Pattern({
-        source: this.createGridPattern(),
-        repeat: 'repeat'
-      });
-      
-      this.canvas.backgroundColor = pattern;
+      this.canvas.backgroundColor = createBoardGridPattern(this.boardThemeConfig);
       this.canvas.renderAll();
     },
     /**
