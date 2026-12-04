@@ -103,6 +103,25 @@ test('MathJaxRuntime renders boldsymbol as bold glyphs instead of an undefined c
 })
 
 
+test('MathJaxRuntime renders KaTeX bm as boldsymbol without changing argument scope', async () => {
+  const runtime = runtimeWithLiteEngine()
+  const cases = [
+    [String.raw`{\bm x}`, String.raw`{\boldsymbol x}`],
+    [String.raw`\bm{x}`, String.raw`\boldsymbol{x}`],
+    [String.raw`\bm{\alpha}`, String.raw`\boldsymbol{\alpha}`],
+    [String.raw`\bm{\nabla}`, String.raw`\boldsymbol{\nabla}`],
+    [String.raw`\bm{x+\alpha}`, String.raw`\boldsymbol{x+\alpha}`],
+    [String.raw`{\bm v}_i = {\bm v}_{i-1} + {\bm s}_i \dot{q}_i`, String.raw`{\boldsymbol v}_i = {\boldsymbol v}_{i-1} + {\boldsymbol s}_i \dot{q}_i`],
+  ]
+
+  for (const [latex, expectedLatex] of cases) {
+    assert.doesNotThrow(() => katex.renderToString(latex, { throwOnError: true }))
+    const svg = await runtime.renderSvg(latex)
+    assert.equal(svg, await runtime.renderSvg(expectedLatex), `Expected boldsymbol output for ${latex}`)
+    assert.doesNotMatch(markupWithoutStyle(svg), /data-mml-node="(?:merror|mtext)"/)
+  }
+})
+
 const SHARED_EXTENSION_CASES = [
   { packageName: 'cancel', latex: String.raw`A + \cancel{B}` },
   { packageName: 'cancel', latex: String.raw`\bcancel{x}` },
