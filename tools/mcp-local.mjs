@@ -51,9 +51,15 @@ function start(command, args) {
     stdio: 'inherit',
     env: { ...process.env, NO_COLOR: '1', WRANGLER_SEND_METRICS: 'false' },
   })
-  child.exitPromise = new Promise((resolveExit, rejectExit) => {
-    child.once('error', rejectExit)
-    child.once('exit', (code, signal) => resolveExit({ code, signal }))
+  // Settle even on spawn failure, which can occur before readiness awaits.
+  child.exitPromise = new Promise(resolveExit => {
+    const finish = outcome => {
+      if (child.outcome) return
+      child.outcome = outcome
+      resolveExit(outcome)
+    }
+    child.once('error', error => finish({ code: null, signal: null, error }))
+    child.once('exit', (code, signal) => finish({ code, signal }))
   })
   children.push(child)
   return child
@@ -63,7 +69,7 @@ async function waitForHttp(url, timeoutMs = 30000) {
   const expires = Date.now() + timeoutMs
   while (Date.now() < expires) {
     if (shutdownRequested) return
-    if (children.some(child => child.exitCode !== null)) throw new Error('A local service stopped before becoming ready.')
+    if (children.some(child => child.outcome)) throw new Error('A local service stopped before becoming ready.')
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(1000) })
       if (response.ok) return
@@ -74,25 +80,40 @@ async function waitForHttp(url, timeoutMs = 30000) {
 }
 
 async function stopChild(child) {
-  if (!child || child.exitCode !== null) return
+  if (!child || child.outcome) return
   child.kill('SIGTERM')
-  const finished = await Promise.race([
-    child.exitPromise.then(() => true),
-    new Promise(resolveWait => setTimeout(() => resolveWait(false), 3000)),
-  ])
-  if (!finished) {
-    child.kill('SIGKILL')
-    await child.exitPromise.catch(() => {})
+  let timer
+  try {
+    const finished = await Promise.race([
+      child.exitPromise.then(() => true),
+      new Promise(resolveWait => { timer = setTimeout(() => resolveWait(false), 3000) }),
+    ])
+    if (!finished) {
+      child.kill('SIGKILL')
+      await child.exitPromise
+    }
+  } finally {
+    clearTimeout(timer)
   }
 }
 
 async function cleanup() {
   if (stopping) return
   stopping = true
-  await Promise.all(children.reverse().map(stopChild))
-  rmSync(persistence, { recursive: true, force: true })
-  process.off('SIGINT', requestShutdown)
-  process.off('SIGTERM', requestShutdown)
+  try {
+    const outcomes = await Promise.allSettled(children.reverse().map(stopChild))
+    if (outcomes.some(outcome => outcome.status === 'rejected')) {
+      process.stderr.write('A local service could not be stopped cleanly.\n')
+      process.exitCode = 1
+    }
+  } finally {
+    try {
+      rmSync(persistence, { recursive: true, force: true })
+    } finally {
+      process.off('SIGINT', requestShutdown)
+      process.off('SIGTERM', requestShutdown)
+    }
+  }
 }
 
 try {
@@ -110,7 +131,8 @@ try {
       process.stdout.write(`Local development host: ${hostOrigin}/mcp/dev-host.html\n`)
       process.stdout.write('Local stateless MCP endpoint: http://127.0.0.1:8787/mcp\n')
       process.stdout.write('Press Ctrl-C to stop both local services and remove the temporary R2 state.\n')
-      await shutdownSignal
+      await Promise.race([shutdownSignal, ...children.map(child => child.exitPromise)])
+      if (!shutdownRequested) throw new Error('A local service stopped unexpectedly.')
     } else {
       const command = mode === 'protocol'
         ? [process.execPath, ['--test', 'tests/integration/remoteMcpProtocol.test.js']]
@@ -120,7 +142,10 @@ try {
         testProcess.exitPromise,
         shutdownSignal.then(() => null),
       ])
-      if (outcome && outcome.code !== 0) process.exitCode = outcome.code || 1
+      if (outcome && outcome.code !== 0) {
+        if (outcome.error) process.stderr.write('The local test process could not start.\n')
+        process.exitCode = outcome.code || 1
+      }
     }
   }
 } catch (error) {
