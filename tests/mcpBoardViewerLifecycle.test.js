@@ -232,6 +232,7 @@ function publicationViewer() {
   viewer.displayedBoardId = viewer.boardRef.id
   viewer.displayedVersion = 'R1'
   viewer.host = { events: new EventTarget(), app: {} }
+  viewer.canvas.cancelRequestedRender = () => {}
   viewer.canvas.dispose = async () => {}
   return viewer
 }
@@ -407,8 +408,13 @@ test('viewer disposal invalidates publication, aborts the active render and disp
   viewer.renderAbortController = controller
   let disconnected = 0
   let disposed = 0
+  let renderCancelled = false
   viewer.resizeObserver = { disconnect() { disconnected += 1 } }
-  viewer.canvas.dispose = async () => { disposed += 1 }
+  viewer.canvas.cancelRequestedRender = () => { renderCancelled = true }
+  viewer.canvas.dispose = async () => {
+    assert.equal(renderCancelled, true)
+    disposed += 1
+  }
   const status = viewer.status
   await viewer.dispose()
   await viewer.dispose()
