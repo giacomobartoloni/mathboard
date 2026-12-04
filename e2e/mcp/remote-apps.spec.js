@@ -260,6 +260,21 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   await expect(viewer.getByRole('heading', { name: 'Quadratic equations' })).toHaveCount(0)
   await expect(viewer.getByText('Version details')).toHaveCount(0)
 
+  const hostThemeChoice = page.locator('#theme-choice')
+  for (const theme of ['light', 'dark']) {
+    await hostThemeChoice.selectOption(theme)
+    await expect(viewer.locator('main')).toHaveAttribute('data-theme', theme)
+    for (const action of [refresh, openAction]) {
+      const backgroundBeforeHover = await action.evaluate(button => getComputedStyle(button).backgroundColor)
+      await action.hover()
+      const backgroundDuringHover = await action.evaluate(button => getComputedStyle(button).backgroundColor)
+      expect(backgroundDuringHover).toBe(backgroundBeforeHover)
+    }
+    await page.mouse.move(0, 0)
+  }
+  await hostThemeChoice.selectOption('light')
+  await expect(viewer.locator('main')).toHaveAttribute('data-theme', 'light')
+
   await page.setViewportSize({ width: 610, height: 900 })
   const [rootBounds, wordmarkBounds, actionsBounds, openBounds, zoomBounds] = await Promise.all([
     viewer.getByRole('main').boundingBox(),
@@ -287,10 +302,25 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   await expect(fitControl.locator('svg')).toHaveAttribute('data-icon', 'arrows-to-dot')
   await expect(fitControl).toHaveText('')
   await expect(viewer.getByRole('button', { name: 'Enter fullscreen' })).toBeVisible()
+  const viewerShell = page.locator('#viewer-shell')
+  expect(await viewer.locator('main').evaluate(root => root.ownerDocument.fullscreenEnabled)).toBe(true)
   await viewer.getByRole('button', { name: 'Enter fullscreen' }).click()
   await expect(viewer.locator('main')).toHaveClass(/viewer--fullscreen/)
   await expect(page.getByLabel('Display mode')).toHaveValue('fullscreen')
+  await expect.poll(() => viewer.locator('main').evaluate(root => root.ownerDocument.fullscreenElement === root)).toBe(true)
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id || null)).toBe('mcp-proxy')
   await viewer.getByRole('button', { name: 'Exit fullscreen' }).click()
+  await expect(viewer.locator('main')).toHaveClass(/viewer--inline/)
+  await expect(page.getByLabel('Display mode')).toHaveValue('inline')
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull()
+  await expect.poll(() => viewer.locator('main').evaluate(root => root.ownerDocument.fullscreenElement)).toBeNull()
+
+  await viewer.getByRole('button', { name: 'Enter fullscreen' }).click()
+  await expect.poll(() => viewer.locator('main').evaluate(root => root.ownerDocument.fullscreenElement === root)).toBe(true)
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id || null)).toBe('mcp-proxy')
+  await page.evaluate(() => document.exitFullscreen())
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull()
+  await expect.poll(() => viewer.locator('main').evaluate(root => root.ownerDocument.fullscreenElement)).toBeNull()
   await expect(viewer.locator('main')).toHaveClass(/viewer--inline/)
   await expect(page.getByLabel('Display mode')).toHaveValue('inline')
 
@@ -412,6 +442,11 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   await page.getByLabel('Display mode').selectOption('fullscreen')
   await expect(viewer.locator('main')).toHaveClass(/viewer--chalkboard/)
   await expect(viewer.locator('main')).toHaveClass(/viewer--fullscreen/)
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id || null)).toBe('viewer-shell')
+  await page.evaluate(() => document.exitFullscreen())
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull()
+  await expect(viewer.locator('main')).toHaveClass(/viewer--inline/)
+  await expect(page.getByLabel('Display mode')).toHaveValue('inline')
 
   await page.setViewportSize({ width: 390, height: 844 })
   const compactHostWidth = await page.evaluate(() => ({
@@ -419,7 +454,6 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
     scrollWidth: document.documentElement.scrollWidth,
   }))
   expect(compactHostWidth.scrollWidth <= compactHostWidth.clientWidth).toBe(true)
-  await page.getByLabel('Display mode').selectOption('inline')
   await expect(viewer.getByRole('img', { name: 'Quadratic equations rendered board' })).toBeVisible()
   const [compactWordmarkBounds, compactActionsBounds] = await Promise.all([
     wordmark.boundingBox(),

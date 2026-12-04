@@ -70,7 +70,7 @@ Select **Cancel initial board result** to have the local MCP Apps host send `too
 
 The development host uses the local MathBoard origin for share links, so the standalone import reads the same emulated R2 share storage. Do not copy a local share fragment into logs, screenshots or persistent settings.
 
-The viewer's bottom toolbar presents **Fit to board** as an icon with that accessible name. It shows a fullscreen toggle only when the host advertises fullscreen support, then follows the display mode returned by the host. The committed ETag remains part of version-bound publication but is not exposed as a version disclosure in viewer chrome.
+The viewer's bottom toolbar presents **Fit to board** as an icon with that accessible name. It shows a fullscreen toggle only when the host advertises fullscreen support. On activation, the viewer requests the browser Fullscreen API for its board root when the sandbox grants iframe fullscreen, then requests the host display-mode change so host context stays synchronized. The local development harness grants fullscreen permission to both iframe levels and also supports host-driven fullscreen; external hosts control iframe permission and presentation. The committed ETag remains part of version-bound publication but is not exposed as a version disclosure in viewer chrome.
 
 ### MCP Inspector
 

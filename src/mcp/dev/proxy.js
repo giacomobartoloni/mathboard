@@ -24,6 +24,7 @@ const inner = document.createElement('iframe')
 inner.title = 'MathBoard board viewer'
 inner.style.cssText = 'width:100%;height:100%;border:0;'
 inner.setAttribute('sandbox', 'allow-scripts allow-same-origin')
+inner.setAttribute('allow', 'fullscreen')
 document.body.style.cssText = 'margin:0;width:100%;height:100%;overflow:hidden;'
 document.documentElement.style.cssText = 'width:100%;height:100%;overflow:hidden;'
 document.body.append(inner)

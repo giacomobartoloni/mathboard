@@ -15,7 +15,7 @@ import './host.css'
 
 const VIEWER_ORIGIN = 'http://127.0.0.1:8788'
 const RESOURCE_MIME_TYPE = 'text/html;profile=mcp-app'
-const AVAILABLE_DISPLAY_MODES = ['inline', 'fullscreen']
+const AVAILABLE_DISPLAY_MODES = document.fullscreenEnabled ? ['inline', 'fullscreen'] : ['inline']
 const host = document.querySelector('#mcp-dev-host')
 host.innerHTML = `
   <main class="host-page">
@@ -46,7 +46,7 @@ host.innerHTML = `
         <label>Display mode
           <select id="display-choice" disabled>
             <option value="inline">Compact inline</option>
-            <option value="fullscreen">Wide</option>
+            <option value="fullscreen">Fullscreen</option>
           </select>
         </label>
         <label>Viewer response (local test only)
@@ -66,7 +66,7 @@ host.innerHTML = `
     </section>
 
     <section id="viewer-shell" class="host-viewer" aria-label="Embedded MathBoard viewer" hidden>
-      <iframe id="mcp-proxy" title="MathBoard MCP sandbox" sandbox="allow-scripts allow-same-origin"></iframe>
+      <iframe id="mcp-proxy" title="MathBoard MCP sandbox" sandbox="allow-scripts allow-same-origin" allow="fullscreen"></iframe>
     </section>
   </main>
 `
@@ -107,6 +107,25 @@ function showStatus(message, failed = false) {
   status.textContent = message
   status.classList.toggle('host-status--error', failed)
 }
+
+function syncDisplayMode() {
+  const mode = document.fullscreenElement && viewerShell.contains(document.fullscreenElement) ? 'fullscreen' : 'inline'
+  displayChoice.value = mode
+  bridge?.setHostContext({ displayMode: mode })
+  return mode
+}
+
+async function applyDisplayMode(mode) {
+  if (mode === 'fullscreen') {
+    if (!AVAILABLE_DISPLAY_MODES.includes(mode) || viewerShell.hidden) return syncDisplayMode()
+    if (!document.fullscreenElement) await viewerShell.requestFullscreen()
+  } else if (document.fullscreenElement && viewerShell.contains(document.fullscreenElement)) {
+    await document.exitFullscreen()
+  }
+  return syncDisplayMode()
+}
+
+document.addEventListener('fullscreenchange', syncDisplayMode)
 
 function toolData(result) {
   if (result?.isError) throw new Error('tool_failed')
@@ -169,9 +188,12 @@ async function startSandbox(showResult, ref) {
   bridge = nextBridge
   nextBridge.onrequestdisplaymode = async ({ mode }) => {
     const actualMode = AVAILABLE_DISPLAY_MODES.includes(mode) ? mode : displayChoice.value
-    displayChoice.value = actualMode
-    nextBridge.setHostContext({ displayMode: actualMode })
-    return { mode: actualMode }
+    try {
+      return { mode: await applyDisplayMode(actualMode) }
+    } catch {
+      showStatus('The browser could not change the viewer display mode.', true)
+      return { mode: syncDisplayMode() }
+    }
   }
 
   nextBridge.oncalltool = async params => {
@@ -367,7 +389,12 @@ async function connect() {
 createButton.addEventListener('click', createQuadraticBoard)
 modifyButton.addEventListener('click', modifyEquation)
 themeChoice.addEventListener('change', () => bridge?.setHostContext({ theme: themeChoice.value }))
-displayChoice.addEventListener('change', () => bridge?.setHostContext({ displayMode: displayChoice.value }))
+displayChoice.addEventListener('change', () => {
+  applyDisplayMode(displayChoice.value).catch(() => {
+    showStatus('The browser could not change the viewer display mode.', true)
+    syncDisplayMode()
+  })
+})
 releasePublicationButton.addEventListener('click', () => {
   const release = releaseDelayedPublicationResult
   if (!release) return

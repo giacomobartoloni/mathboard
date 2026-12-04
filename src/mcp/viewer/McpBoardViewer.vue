@@ -199,12 +199,28 @@ export default {
       if (!this.fullscreenSupported || typeof this.host.requestDisplayMode !== 'function') return
       const mode = this.displayMode === 'fullscreen' ? 'inline' : 'fullscreen'
       try {
+        if (mode === 'fullscreen' && document.fullscreenEnabled && this.$el?.requestFullscreen) {
+          try {
+            await this.$el.requestFullscreen()
+          } catch {
+            // The host may support its own fullscreen presentation without granting iframe fullscreen.
+          }
+        } else if (mode === 'inline' && document.fullscreenElement) {
+          try {
+            await document.exitFullscreen()
+          } catch {
+            // Ask the host to leave fullscreen if the browser API cannot do it here.
+          }
+        }
         const result = await this.host.requestDisplayMode(mode)
-        if (!this.destroyed && ['inline', 'fullscreen', 'pip'].includes(result?.mode)) {
-          this.applyHostContext({ displayMode: result.mode })
+        const hostMode = ['inline', 'fullscreen', 'pip'].includes(result?.mode) ? result.mode : null
+        const actualMode = document.fullscreenElement === this.$el ? 'fullscreen' : hostMode
+        if (!this.destroyed && actualMode) {
+          this.applyHostContext({ displayMode: actualMode })
+          if (actualMode !== mode) this.setStatus('The host kept the viewer inline. Check its fullscreen support.', true)
         }
       } catch {
-        if (!this.destroyed) this.setStatus('The host could not change the viewer display mode. Try again.', true)
+        if (!this.destroyed) this.setStatus('The browser or host could not change the viewer display mode. Try again.', true)
       }
     },
     onToolInput(event) {
@@ -706,7 +722,7 @@ button { font: inherit; }
 .viewer__empty strong { color: var(--text-primary); }
 .viewer__actions { display: flex; flex: 0 0 auto; align-items: stretch; justify-content: flex-end; gap: 8px; pointer-events: auto; }
 .viewer__actions button { min-height: 44px; padding: 8px 14px; border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-primary); background: var(--surface-secondary); box-shadow: var(--panel-shadow); cursor: pointer; }
-.viewer__actions button:hover:not(:disabled) { background: var(--hover-bg); }
+.viewer__actions button:hover:not(:disabled) { box-shadow: var(--panel-shadow), inset 0 0 0 1px var(--border-color); }
 .viewer__actions button:focus-visible { outline: 2px solid var(--selected-bg); outline-offset: 2px; }
 .viewer__actions button:disabled { cursor: not-allowed; opacity: 0.55; }
 .viewer__actions .viewer__primary { border-color: var(--selected-bg); color: var(--selected-text); background: var(--selected-bg); font-weight: 650; }
