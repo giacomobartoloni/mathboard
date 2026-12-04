@@ -192,6 +192,10 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
 
   const proxy = page.frameLocator('iframe[title="MathBoard MCP sandbox"]')
   const viewer = proxy.frameLocator('iframe[title="MathBoard board viewer"]')
+  const wordmark = viewer.getByText('MathBoard', { exact: true })
+  const actions = viewer.getByRole('group', { name: 'Board actions' })
+  const refresh = viewer.getByRole('button', { name: 'Refresh' })
+  const openAction = viewer.getByRole('button', { name: 'Open in MathBoard' })
   try { await expect(viewer.getByRole('img', { name: 'Quadratic equations rendered board' })).toBeVisible() }
   catch (error) {
     const frames = await Promise.all(page.frames().map(async frame => ({
@@ -247,6 +251,30 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   expect(viewerLayout.actions.top - viewerLayout.canvas.top).toBeLessThan(120)
   expect(viewerLayout.zoom.bottom - viewerLayout.canvas.bottom).toBeGreaterThan(-90)
   await expect(viewer.getByRole('img', { name: 'Quadratic equations rendered board' })).toBeVisible()
+  await expect(refresh.locator('svg')).toHaveAttribute('data-icon', 'arrows-rotate')
+  await expect(refresh.locator('svg')).toHaveAttribute('aria-hidden', 'true')
+  await expect(refresh).toHaveText('')
+  await expect(openAction.locator('svg')).toHaveAttribute('data-icon', 'arrow-up-right-from-square')
+  await expect(openAction.locator('svg')).toHaveAttribute('aria-hidden', 'true')
+  await expect(openAction).toHaveText('')
+  await expect(viewer.getByRole('heading', { name: 'Quadratic equations' })).toHaveCount(0)
+
+  await page.setViewportSize({ width: 610, height: 900 })
+  const [rootBounds, wordmarkBounds, actionsBounds, openBounds, zoomBounds] = await Promise.all([
+    viewer.getByRole('main').boundingBox(),
+    wordmark.boundingBox(),
+    actions.boundingBox(),
+    openAction.boundingBox(),
+    viewer.getByRole('toolbar', { name: 'Board viewing controls' }).boundingBox(),
+  ])
+  expect(actionsBounds.y).toBeCloseTo(wordmarkBounds.y, 0)
+  expect(actionsBounds.x).toBeGreaterThan(wordmarkBounds.x + wordmarkBounds.width)
+  expect(actionsBounds.width).toBeLessThan(320)
+  expect(openBounds.width).toBeLessThan(220)
+  expect(zoomBounds.x).toBeCloseTo(rootBounds.x + 12, 0)
+  expect(zoomBounds.width).toBeLessThan(rootBounds.width * 0.8)
+  await page.setViewportSize({ width: 1280, height: 900 })
+
   await expect(viewer.getByText('Formula: x^2-4=0')).toHaveCount(1)
   await expect(viewer.getByText('Formula: (x-2)(x+2)=0')).toHaveCount(1)
   await expect(viewer.getByText('Formula: x=\\pm2')).toHaveCount(1)
@@ -378,6 +406,12 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   expect(compactHostWidth.scrollWidth <= compactHostWidth.clientWidth).toBe(true)
   await page.getByLabel('Display mode').selectOption('inline')
   await expect(viewer.getByRole('img', { name: 'Quadratic equations rendered board' })).toBeVisible()
+  const [compactWordmarkBounds, compactActionsBounds] = await Promise.all([
+    wordmark.boundingBox(),
+    actions.boundingBox(),
+  ])
+  expect(compactActionsBounds.x).toBeCloseTo(compactWordmarkBounds.x, 0)
+  expect(compactActionsBounds.y).toBeGreaterThan(compactWordmarkBounds.y)
   await expect(viewer.locator('main')).toHaveClass(/viewer--chalkboard/)
   await expect(viewer.getByRole('button', { name: 'Zoom in' })).toBeVisible()
   await expect(viewer.getByRole('button', { name: 'Fit to board' })).toBeVisible()
@@ -421,6 +455,17 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
     scrollWidth: document.documentElement.scrollWidth,
   }))
   expect(compactViewerWidth.scrollWidth <= compactViewerWidth.clientWidth).toBe(true)
+  const [narrowRootBounds, narrowWordmarkBounds, narrowActionsBounds, narrowOpenBounds] = await Promise.all([
+    viewer.getByRole('main').boundingBox(),
+    wordmark.boundingBox(),
+    actions.boundingBox(),
+    openAction.boundingBox(),
+  ])
+  expect(narrowActionsBounds.x).toBeCloseTo(narrowWordmarkBounds.x, 0)
+  expect(narrowActionsBounds.x + narrowActionsBounds.width)
+    .toBeLessThanOrEqual(narrowRootBounds.x + narrowRootBounds.width - 12)
+  expect(narrowOpenBounds.x + narrowOpenBounds.width)
+    .toBeLessThanOrEqual(narrowRootBounds.x + narrowRootBounds.width - 12)
   await expect(viewer.getByRole('button', { name: /Reset zoom to 100%/ })).toBeVisible()
   await expect(viewer.getByRole('button', { name: 'Fit to board' })).toBeVisible()
 
@@ -539,66 +584,6 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   expect(leakedConsoleMessageCount).toBe(0)
   expect(pageErrors.length).toBe(0)
   expect(failedAssets.length).toBe(0)
-})
-
-test('compact viewer actions and zoom controls keep their native content width', async ({ page }) => {
-  await page.setViewportSize({ width: 610, height: 900 })
-  const viewer = await openQuadraticViewer(page)
-  const root = viewer.getByRole('main')
-  const actions = viewer.getByRole('group', { name: 'Board actions' })
-  const wordmark = viewer.getByText('MathBoard', { exact: true })
-  const primaryAction = viewer.getByRole('button', { name: 'Open in MathBoard' })
-  const zoomPanel = viewer.getByRole('toolbar', { name: 'Board viewing controls' })
-  const [rootBounds, actionBounds, wordmarkBounds, primaryBounds, zoomBounds] = await Promise.all([
-    root.boundingBox(),
-    actions.boundingBox(),
-    wordmark.boundingBox(),
-    primaryAction.boundingBox(),
-    zoomPanel.boundingBox(),
-  ])
-
-  expect(actionBounds.y).toBeCloseTo(wordmarkBounds.y, 0)
-  expect(actionBounds.x).toBeGreaterThan(wordmarkBounds.x + wordmarkBounds.width)
-  expect(actionBounds.width).toBeLessThan(320)
-  expect(primaryBounds.width).toBeLessThan(220)
-  expect(zoomBounds.x).toBeCloseTo(rootBounds.x + 12, 0)
-  expect(zoomBounds.width).toBeLessThan(rootBounds.width * 0.8)
-
-  await page.setViewportSize({ width: 390, height: 844 })
-  const [compactWordmarkBounds, compactActionsBounds] = await Promise.all([
-    wordmark.boundingBox(),
-    actions.boundingBox(),
-  ])
-  expect(compactActionsBounds.x).toBeCloseTo(compactWordmarkBounds.x, 0)
-  expect(compactActionsBounds.y).toBeGreaterThan(compactWordmarkBounds.y)
-
-  await page.setViewportSize({ width: 320, height: 844 })
-  const [narrowRootBounds, narrowWordmarkBounds, narrowActionsBounds, narrowPrimaryBounds] = await Promise.all([
-    root.boundingBox(),
-    wordmark.boundingBox(),
-    actions.boundingBox(),
-    primaryAction.boundingBox(),
-  ])
-  expect(narrowActionsBounds.x).toBeCloseTo(narrowWordmarkBounds.x, 0)
-  expect(narrowPrimaryBounds.x).toBeGreaterThan(narrowActionsBounds.x)
-  expect(narrowActionsBounds.x + narrowActionsBounds.width)
-    .toBeLessThanOrEqual(narrowRootBounds.x + narrowRootBounds.width - 12)
-  expect(narrowPrimaryBounds.x + narrowPrimaryBounds.width)
-    .toBeLessThanOrEqual(narrowRootBounds.x + narrowRootBounds.width - 12)
-})
-
-test('viewer actions are icon-only, accessible, and omit the duplicate board title', async ({ page }) => {
-  const viewer = await openQuadraticViewer(page)
-  const refresh = viewer.getByRole('button', { name: 'Refresh' })
-  const open = viewer.getByRole('button', { name: 'Open in MathBoard' })
-
-  await expect(refresh.locator('svg')).toHaveAttribute('data-icon', 'arrows-rotate')
-  await expect(refresh.locator('svg')).toHaveAttribute('aria-hidden', 'true')
-  await expect(refresh).toHaveText('')
-  await expect(open.locator('svg')).toHaveAttribute('data-icon', 'arrow-up-right-from-square')
-  await expect(open.locator('svg')).toHaveAttribute('aria-hidden', 'true')
-  await expect(open).toHaveText('')
-  await expect(viewer.getByRole('heading', { name: 'Quadratic equations' })).toHaveCount(0)
 })
 
 test('uncertain share publication is checked before the viewer offers another write', async ({ page }) => {
