@@ -11,8 +11,7 @@ import { createViewerBridge } from './bridge.js'
 let disposal
 const teardown = () => {
   if (!disposal) {
-    disposal = component.dispose()
-    viewer.unmount()
+    disposal = component.dispose().finally(() => viewer.unmount())
   }
   return disposal
 }
