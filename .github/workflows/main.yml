@@ -82,6 +82,19 @@ jobs:
       - name: MCP Apps E2E
         run: npm run test:e2e:mcp -- --skip-build
 
+      # Explicit synthetic visual evidence only; never upload MCP traces or protocol diagnostics.
+      - name: Upload MCP Apps visual evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: mcp-apps-synthetic-visual-evidence
+          path: |
+            /tmp/mathboard-mcp-artifacts/quadratic-light-wide.png
+            /tmp/mathboard-mcp-artifacts/quadratic-dark-wide.png
+            /tmp/mathboard-mcp-artifacts/quadratic-dark-compact.png
+            /tmp/mathboard-mcp-artifacts/editable-copy-imported.png
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Upload Playwright diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
