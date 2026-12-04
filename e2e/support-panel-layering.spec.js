@@ -48,3 +48,34 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     expect(hitIsAbout).toBe(true)
   })
 }
+
+test('About and view controls align until the narrow layout needs a second row', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await gotoBoard(page)
+  const about = page.getByRole('button', { name: 'About', exact: true })
+  const supportPanel = page.locator('.support-panel')
+  const zoomPanel = page.getByRole('toolbar', { name: 'Board view and history' })
+  const label = about.getByText('About', { exact: true })
+
+  for (const width of [1440, 769, 768, 640, 601, 600, 390, 320, 601, 769]) {
+    await test.step(`Viewport width ${width}px`, async () => {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(about).toBeVisible()
+      await expect(zoomPanel).toBeVisible()
+      if (width <= 768) {
+        await expect(label).toBeHidden()
+      } else {
+        await expect(label).toBeVisible()
+      }
+
+      const support = await supportPanel.boundingBox()
+      const zoom = await zoomPanel.boundingBox()
+      if (width <= 600) {
+        expect(support.y + support.height).toBeLessThan(zoom.y)
+      } else {
+        expect(Math.abs(support.y + support.height - zoom.y - zoom.height)).toBeLessThan(1)
+        expect(zoom.x + zoom.width).toBeLessThan(support.x)
+      }
+    })
+  }
+})
