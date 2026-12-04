@@ -117,7 +117,11 @@ test('MathJaxRuntime renders KaTeX bm as boldsymbol without changing argument sc
   for (const [latex, expectedLatex] of cases) {
     assert.doesNotThrow(() => katex.renderToString(latex, { throwOnError: true }))
     const svg = await runtime.renderSvg(latex)
-    assert.equal(svg, await runtime.renderSvg(expectedLatex), `Expected boldsymbol output for ${latex}`)
+    const expectedSvg = await runtime.renderSvg(expectedLatex)
+    // MathJax retains the original TeX in metadata; compare the rendered SVG.
+    const withoutLatexMetadata = (value) => value.replace(/ data-latex="[^"]*"/g, '')
+    assert.equal(withoutLatexMetadata(svg), withoutLatexMetadata(expectedSvg),
+      `Expected boldsymbol output for ${latex}`)
     assert.doesNotMatch(markupWithoutStyle(svg), /data-mml-node="(?:merror|mtext)"/)
   }
 })
