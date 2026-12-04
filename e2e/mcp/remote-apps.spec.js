@@ -491,7 +491,9 @@ test('host cancellation ends the initial load and Refresh recovers through the r
   await expect(viewer.getByRole('button', { name: 'Open in MathBoard' })).toBeEnabled()
 })
 
-test('replacing the local viewer bridge keeps one handler for a publication', async ({ page }) => {
+test('replacing the local viewer tears down the old Vue view and keeps one publication handler', async ({ page }) => {
+  let teardownCount = 0
+  await page.exposeFunction('reportMathBoardViewerUnmount', () => { teardownCount += 1 })
   const calls = trackViewerCalls(page)
   await page.goto('/mcp/dev-host.html')
   await expect(page.getByRole('status').filter({ hasText: 'Connected to local MCP' })).toBeVisible()
@@ -502,8 +504,17 @@ test('replacing the local viewer bridge keeps one handler for a publication', as
   await createButton.click()
   await expect(viewer.getByRole('heading', { name: 'Quadratic equations' })).toBeVisible()
   const firstVersion = await viewer.getByText(/Displayed version /).textContent()
+  await viewer.getByRole('main').evaluate(element => {
+    const observer = new MutationObserver(() => {
+      if (element.isConnected) return
+      observer.disconnect()
+      void window.reportMathBoardViewerUnmount()
+    })
+    observer.observe(element.parentNode, { childList: true })
+  })
   await createButton.click()
   await expect(viewer.getByText(/Displayed version /)).not.toHaveText(firstVersion)
+  await expect.poll(() => teardownCount).toBe(1)
 
   await page.getByLabel('Block external navigation').check()
   await viewer.getByRole('button', { name: 'Open in MathBoard' }).click()
