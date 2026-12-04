@@ -700,12 +700,15 @@ button { font: inherit; }
 .viewer--pip .viewer__header { top: 8px; left: 8px; right: 8px; }
 .viewer--pip .viewer__pan-hint { display: none; }
 @media (max-width: 720px) {
-  .viewer__header { flex-direction: column; gap: 8px; }
+  .viewer__header { flex-direction: row; gap: 8px; }
   .viewer__title-group { align-items: flex-start; flex-direction: column; gap: 6px; }
   .viewer h1 { max-width: 90vw; }
   .viewer__actions { width: max-content; max-width: 100%; flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
   .viewer__footer { right: 12px; bottom: max(68px, calc(env(safe-area-inset-bottom) + 60px)); }
   .viewer__pan-hint { display: none; }
+}
+@media (max-width: 460px) {
+  .viewer__header { flex-direction: column; }
 }
 @media (max-width: 600px) {
   .viewer .zoom-panel { right: auto; justify-content: flex-start; }

@@ -542,7 +542,7 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
 })
 
 test('compact viewer actions and zoom controls keep their native content width', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
+  await page.setViewportSize({ width: 610, height: 900 })
   const viewer = await openQuadraticViewer(page)
   const root = viewer.getByRole('main')
   const actions = viewer.getByRole('group', { name: 'Board actions' })
@@ -557,11 +557,20 @@ test('compact viewer actions and zoom controls keep their native content width',
     zoomPanel.boundingBox(),
   ])
 
-  expect(actionBounds.x).toBeCloseTo(wordmarkBounds.x, 0)
+  expect(actionBounds.y).toBeCloseTo(wordmarkBounds.y, 0)
+  expect(actionBounds.x).toBeGreaterThan(wordmarkBounds.x + wordmarkBounds.width)
   expect(actionBounds.width).toBeLessThan(320)
   expect(primaryBounds.width).toBeLessThan(220)
   expect(zoomBounds.x).toBeCloseTo(rootBounds.x + 12, 0)
   expect(zoomBounds.width).toBeLessThan(rootBounds.width * 0.8)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const [compactWordmarkBounds, compactActionsBounds] = await Promise.all([
+    wordmark.boundingBox(),
+    actions.boundingBox(),
+  ])
+  expect(compactActionsBounds.x).toBeCloseTo(compactWordmarkBounds.x, 0)
+  expect(compactActionsBounds.y).toBeGreaterThan(compactWordmarkBounds.y)
 
   await page.setViewportSize({ width: 320, height: 844 })
   const [narrowWordmarkBounds, narrowActionsBounds, narrowPrimaryBounds] = await Promise.all([
