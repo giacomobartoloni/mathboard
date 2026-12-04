@@ -19,24 +19,22 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
     <header class="viewer__header">
       <div class="viewer__identity">
-        <div class="viewer__title-group">
-          <MathBoardWordmark />
-          <h1>{{ title || 'Board preview' }}</h1>
-        </div>
+        <MathBoardWordmark />
         <p v-if="status" class="viewer__status" :class="{ 'viewer__status--error': statusIsError }"
           :role="statusIsError ? 'alert' : 'status'" aria-live="polite">
           {{ status }}
         </p>
       </div>
       <div class="viewer__actions" role="group" aria-label="Board actions">
-        <button type="button" class="viewer__refresh" :disabled="!boardRef || loading" @click="refresh">Refresh</button>
-        <button type="button" class="viewer__primary"
+        <button type="button" class="viewer__refresh" aria-label="Refresh" title="Refresh"
+          :disabled="!boardRef || loading" @click="refresh">
+          <font-awesome-icon aria-hidden="true" :icon="['fas', 'arrows-rotate']" />
+        </button>
+        <button type="button" class="viewer__primary" :aria-label="primaryActionLabel" :title="primaryActionLabel"
           :disabled="!hasBoard || !boardRef || displayedBoardId !== boardRef.id || loading || publishing
             || (publicationUnknown && !publicationRecovery)"
           @click="openEditableCopy">
-          {{ publicationUnknown
-            ? (publicationRecovery ? 'Check publication' : 'Publication status unavailable')
-            : (pendingShareUrl && pendingShareVersion === displayedVersion ? 'Open editable copy' : 'Open in MathBoard') }}
+          <font-awesome-icon aria-hidden="true" :icon="['fas', 'arrow-up-right-from-square']" />
         </button>
       </div>
     </header>
@@ -125,6 +123,14 @@ export default {
   computed: {
     hasBoard() {
       return this.displayedVersion !== ''
+    },
+    primaryActionLabel() {
+      if (this.publicationUnknown) {
+        return this.publicationRecovery ? 'Check publication' : 'Publication status unavailable'
+      }
+      return this.pendingShareUrl && this.pendingShareVersion === this.displayedVersion
+        ? 'Open editable copy'
+        : 'Open in MathBoard'
     },
     chromeTheme() {
       return uiThemeForBoardTheme(this.themeName)
@@ -673,10 +679,8 @@ button { font: inherit; }
   background: var(--surface-muted);
 }
 .viewer__header { position: absolute; z-index: 20; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; pointer-events: none; }
-.viewer__identity { min-width: 0; pointer-events: none; }
-.viewer__title-group { display: flex; min-width: 0; align-items: center; gap: 12px; }
-.viewer__title-group .logo { margin-right: 0; }
-.viewer h1 { min-width: 0; max-width: min(45vw, 560px); margin: 0; overflow-wrap: anywhere; color: var(--text-secondary); font-size: clamp(1rem, 2.5vw, 1.2rem); font-weight: 500; line-height: 1.25; }
+.viewer__identity { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; pointer-events: none; }
+
 .viewer__status { max-width: min(520px, 90vw); margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-secondary); background: var(--surface-secondary); font-size: 0.85rem; }
 .viewer__status--error { color: var(--danger); background: var(--danger-hover); }
 .viewer__viewport { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--surface-secondary); cursor: grab; touch-action: none; }
@@ -701,8 +705,6 @@ button { font: inherit; }
 .viewer--pip .viewer__pan-hint { display: none; }
 @media (max-width: 720px) {
   .viewer__header { flex-direction: row; gap: 8px; }
-  .viewer__title-group { align-items: flex-start; flex-direction: column; gap: 6px; }
-  .viewer h1 { max-width: 90vw; }
   .viewer__actions { width: max-content; max-width: 100%; flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
   .viewer__footer { right: 12px; bottom: max(68px, calc(env(safe-area-inset-bottom) + 60px)); }
   .viewer__pan-hint { display: none; }

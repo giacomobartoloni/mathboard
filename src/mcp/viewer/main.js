@@ -7,13 +7,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 import { createApp } from 'vue'
 import { library } from '@fortawesome/fontawesome-svg-core'
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome'
-import { faChalkboard, faMoon, faSun } from '@fortawesome/free-solid-svg-icons'
+import {
+  faArrowUpRightFromSquare, faArrowsRotate, faChalkboard, faMoon, faSun,
+} from '@fortawesome/free-solid-svg-icons'
 import '../../styles/chromeTokens.css'
 import '@fontsource/satisfy/400.css'
 import McpBoardViewer from './McpBoardViewer.vue'
 import { createViewerBridge } from './bridge.js'
 
-library.add(faChalkboard, faMoon, faSun)
+library.add(faArrowUpRightFromSquare, faArrowsRotate, faChalkboard, faMoon, faSun)
 
 let disposal
 const teardown = () => {

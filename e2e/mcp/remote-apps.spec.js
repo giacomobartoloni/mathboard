@@ -48,7 +48,7 @@ async function openQuadraticViewer(page) {
   await page.getByRole('button', { name: 'Create quadratic board' }).click()
   const proxy = page.frameLocator('iframe[title="MathBoard MCP sandbox"]')
   const viewer = proxy.frameLocator('iframe[title="MathBoard board viewer"]')
-  await expect(viewer.getByRole('heading', { name: 'Quadratic equations' })).toBeVisible()
+  await expect(viewer.getByRole('img', { name: 'Quadratic equations rendered board' })).toBeVisible()
   return viewer
 }
 
@@ -192,7 +192,7 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
 
   const proxy = page.frameLocator('iframe[title="MathBoard MCP sandbox"]')
   const viewer = proxy.frameLocator('iframe[title="MathBoard board viewer"]')
-  try { await expect(viewer.getByRole('heading', { name: 'Quadratic equations' })).toBeVisible() }
+  try { await expect(viewer.getByRole('img', { name: 'Quadratic equations rendered board' })).toBeVisible() }
   catch (error) {
     const frames = await Promise.all(page.frames().map(async frame => ({
       path: (() => { const url = new URL(frame.url()); return url.origin + url.pathname })(),
@@ -377,7 +377,7 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   }))
   expect(compactHostWidth.scrollWidth <= compactHostWidth.clientWidth).toBe(true)
   await page.getByLabel('Display mode').selectOption('inline')
-  await expect(viewer.getByRole('heading', { name: 'Quadratic equations' })).toBeVisible()
+  await expect(viewer.getByRole('img', { name: 'Quadratic equations rendered board' })).toBeVisible()
   await expect(viewer.locator('main')).toHaveClass(/viewer--chalkboard/)
   await expect(viewer.getByRole('button', { name: 'Zoom in' })).toBeVisible()
   await expect(viewer.getByRole('button', { name: 'Fit to board' })).toBeVisible()
@@ -573,13 +573,32 @@ test('compact viewer actions and zoom controls keep their native content width',
   expect(compactActionsBounds.y).toBeGreaterThan(compactWordmarkBounds.y)
 
   await page.setViewportSize({ width: 320, height: 844 })
-  const [narrowWordmarkBounds, narrowActionsBounds, narrowPrimaryBounds] = await Promise.all([
+  const [narrowRootBounds, narrowWordmarkBounds, narrowActionsBounds, narrowPrimaryBounds] = await Promise.all([
+    root.boundingBox(),
     wordmark.boundingBox(),
     actions.boundingBox(),
     primaryAction.boundingBox(),
   ])
   expect(narrowActionsBounds.x).toBeCloseTo(narrowWordmarkBounds.x, 0)
-  expect(narrowPrimaryBounds.x).toBeCloseTo(narrowActionsBounds.x, 0)
+  expect(narrowPrimaryBounds.x).toBeGreaterThan(narrowActionsBounds.x)
+  expect(narrowActionsBounds.x + narrowActionsBounds.width)
+    .toBeLessThanOrEqual(narrowRootBounds.x + narrowRootBounds.width - 12)
+  expect(narrowPrimaryBounds.x + narrowPrimaryBounds.width)
+    .toBeLessThanOrEqual(narrowRootBounds.x + narrowRootBounds.width - 12)
+})
+
+test('viewer actions are icon-only, accessible, and omit the duplicate board title', async ({ page }) => {
+  const viewer = await openQuadraticViewer(page)
+  const refresh = viewer.getByRole('button', { name: 'Refresh' })
+  const open = viewer.getByRole('button', { name: 'Open in MathBoard' })
+
+  await expect(refresh.locator('svg')).toHaveAttribute('data-icon', 'arrows-rotate')
+  await expect(refresh.locator('svg')).toHaveAttribute('aria-hidden', 'true')
+  await expect(refresh).toHaveText('')
+  await expect(open.locator('svg')).toHaveAttribute('data-icon', 'arrow-up-right-from-square')
+  await expect(open.locator('svg')).toHaveAttribute('aria-hidden', 'true')
+  await expect(open).toHaveText('')
+  await expect(viewer.getByRole('heading', { name: 'Quadratic equations' })).toHaveCount(0)
 })
 
 test('uncertain share publication is checked before the viewer offers another write', async ({ page }) => {
@@ -697,7 +716,7 @@ test('host cancellation ends the initial load and Refresh recovers through the r
   await expect(viewer.getByRole('button', { name: 'Open in MathBoard' })).toBeDisabled()
   await expect(viewer.getByRole('button', { name: 'Refresh' })).toBeEnabled()
   await viewer.getByRole('button', { name: 'Refresh' }).click()
-  await expect(viewer.getByRole('heading', { name: 'Quadratic equations' })).toBeVisible()
+  await expect(viewer.getByRole('img', { name: 'Quadratic equations rendered board' })).toBeVisible()
   await expect(viewer.getByText('Formula: x^2-4=0')).toHaveCount(1)
   await expect(viewer.getByRole('button', { name: 'Open in MathBoard' })).toBeEnabled()
 })
@@ -713,7 +732,7 @@ test('replacing the local viewer tears down the old Vue view and keeps one publi
   const viewer = proxy.frameLocator('iframe[title="MathBoard board viewer"]')
 
   await createButton.click()
-  await expect(viewer.getByRole('heading', { name: 'Quadratic equations' })).toBeVisible()
+  await expect(viewer.getByRole('img', { name: 'Quadratic equations rendered board' })).toBeVisible()
   const firstVersion = await viewer.getByText(/Displayed version /).textContent()
   await viewer.getByRole('main').evaluate(element => {
     const observer = new MutationObserver(() => {
