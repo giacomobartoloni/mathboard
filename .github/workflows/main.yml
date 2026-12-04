@@ -39,6 +39,9 @@ jobs:
       - name: Local R2 integration
         run: npm run test:integration:r2
 
+      - name: Local workerd integration
+        run: npm run test:integration:workerd
+
       - name: Production build
         run: npm run build
 
@@ -69,6 +72,12 @@ jobs:
 
       - name: Test agent bridge
         run: npm run test:agent-bridge
+
+      - name: Local MCP protocol integration
+        run: npm run test:integration:mcp
+
+      - name: MCP Apps E2E
+        run: npm run test:e2e:mcp -- --skip-build
 
       - name: Upload Playwright diagnostics
         if: failure()
