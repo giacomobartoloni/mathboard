@@ -140,6 +140,8 @@ export default {
       const canvas = this.canvas
       this.canvas = null
       this.objects = []
+      // A hidden iframe may never service a queued animation frame.
+      canvas?.cancelRequestedRender()
       await canvas?.dispose()
     },
     invalidateRender() {
@@ -349,6 +351,7 @@ export default {
         try {
           stagingCanvas.remove(...objects)
         } finally {
+          stagingCanvas.cancelRequestedRender()
           await stagingCanvas.dispose()
         }
       }
