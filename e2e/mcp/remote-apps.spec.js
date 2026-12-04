@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { test, expect } from '@playwright/test'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { decryptSharedBoard } from '../../src/share/boardShareCrypto.js'
+import { BOARD_THEMES } from '../../src/config/themes.js'
 
 const hostOrigin = 'http://127.0.0.1:8787'
 const viewerOrigin = 'http://127.0.0.1:8788'
@@ -85,6 +86,16 @@ async function countCanvasInk(canvas, hexColor) {
   }, rgb)
 }
 
+async function observeWorkingBoard(ref) {
+  const client = new Client({ name: 'MathBoard presentation audit', version: '1.0.0' })
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${hostOrigin}/mcp`)))
+    return await client.callTool({ name: 'mathboard_observe', arguments: { ref } })
+  } finally {
+    await client.close()
+  }
+}
+
 async function canvasFrameFingerprint(canvas) {
   return canvas.evaluate(element => {
     const pixels = element.getContext('2d').getImageData(0, 0, element.width, element.height).data
@@ -129,6 +140,7 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   let workingRef = null
   let shareLink = ''
   let publishInvocations = 0
+  const viewerToolCalls = trackViewerCalls(page)
 
   page.on('console', message => {
     pendingConsoleCaptures.push(Promise.all(message.args().map(argument =>
@@ -194,13 +206,65 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
       frames,
     })}`)
   }
+  await expect(viewer.getByText('MathBoard', { exact: true })).toBeVisible()
+  const wordmarkFont = await viewer.locator('main').evaluate(async root => {
+    await document.fonts.ready
+    const wordmark = root.querySelector('.logo')
+    const fontFiles = performance.getEntriesByType('resource')
+      .map(entry => entry.name)
+      .filter(name => /satisfy.*\.woff2?(?:\?|$)/i.test(name))
+    return {
+      text: wordmark?.textContent?.trim() || '',
+      fontFamily: wordmark ? getComputedStyle(wordmark).fontFamily : '',
+      loaded: document.fonts.check('24px Satisfy'),
+      sameOriginFontRequest: fontFiles.some(name => new URL(name).origin === location.origin),
+      externalFontRequests: fontFiles.filter(name => new URL(name).origin !== location.origin),
+    }
+  })
+  expect(wordmarkFont.text).toBe('MathBoard')
+  expect(wordmarkFont.fontFamily).toContain('Satisfy')
+  expect(wordmarkFont.loaded).toBe(true)
+  expect(wordmarkFont.sameOriginFontRequest).toBe(true)
+  expect(wordmarkFont.externalFontRequests).toEqual([])
+  const viewerLayout = await viewer.locator('main').evaluate(root => {
+    const rect = element => {
+      const bounds = element.getBoundingClientRect()
+      return { left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom }
+    }
+    return {
+      root: rect(root),
+      canvas: rect(root.querySelector('.viewer__viewport')),
+      wordmark: rect(root.querySelector('.logo')),
+      zoom: rect(root.querySelector('.zoom-panel')),
+      actions: rect(root.querySelector('.viewer__actions')),
+    }
+  })
+  expect(viewerLayout.canvas.left).toBe(viewerLayout.root.left)
+  expect(viewerLayout.canvas.top).toBe(viewerLayout.root.top)
+  expect(viewerLayout.canvas.right).toBe(viewerLayout.root.right)
+  expect(viewerLayout.canvas.bottom).toBe(viewerLayout.root.bottom)
+  expect(viewerLayout.wordmark.top - viewerLayout.canvas.top).toBeLessThan(80)
+  expect(viewerLayout.actions.top - viewerLayout.canvas.top).toBeLessThan(120)
+  expect(viewerLayout.zoom.bottom - viewerLayout.canvas.bottom).toBeGreaterThan(-90)
   await expect(viewer.getByRole('img', { name: 'Quadratic equations rendered board' })).toBeVisible()
   await expect(viewer.getByText('Formula: x^2-4=0')).toHaveCount(1)
   await expect(viewer.getByText('Formula: (x-2)(x+2)=0')).toHaveCount(1)
   await expect(viewer.getByText('Formula: x=\\pm2')).toHaveCount(1)
   await expect(viewer.getByText('Plot: y = x^2-4')).toHaveCount(1)
   await expect(viewer.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+  await expect(viewer.getByRole('button', { name: 'Redo' })).toHaveCount(0)
   await expect(viewer.getByRole('button', { name: 'Draw' })).toHaveCount(0)
+  await expect(viewer.getByRole('button', { name: /Reset zoom to 100%/ })).toBeVisible()
+  await expect(viewer.getByRole('button', { name: 'Fit to board' })).toBeVisible()
+  await expect(viewer.getByRole('button', { name: /Theme: Light/ })).toBeVisible()
+  await expect(viewer.getByRole('button', { name: /Reset zoom to 100%/ }))
+    .toHaveAttribute('title', 'Reset zoom to 100%')
+  const zoomOutControl = viewer.getByRole('button', { name: 'Zoom out' })
+  const resetZoomControl = viewer.getByRole('button', { name: /Reset zoom to 100%/ })
+  await zoomOutControl.focus()
+  await zoomOutControl.press('Tab')
+  await expect(resetZoomControl).toBeFocused()
+  expect(await resetZoomControl.evaluate(button => getComputedStyle(button).outlineStyle)).toBe('solid')
 
   // Only synthetic rendered page content, never protocol traces or browser chrome.
   async function captureVisualEvidence(filename) {
@@ -219,7 +283,17 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   }
 
   const displayedA = await viewer.getByText(/Displayed version /).textContent()
-  await captureVisualEvidence('quadratic-light-wide.png')
+
+  const callsBeforeViewControls = viewerToolCalls.length
+  const resetZoom = viewer.getByRole('button', { name: /Reset zoom to 100%/ })
+  await viewer.getByRole('button', { name: 'Zoom out' }).click()
+  await resetZoom.click()
+  await expect(resetZoom).toHaveText('100%')
+  await viewer.getByRole('button', { name: 'Zoom in' }).click()
+  await resetZoom.click()
+  await expect(resetZoom).toHaveText('100%')
+  await viewer.getByRole('button', { name: 'Fit to board' }).click()
+  expect(viewerToolCalls).toHaveLength(callsBeforeViewControls)
 
   const viewerCanvas = viewer.getByRole('img', { name: 'Quadratic equations rendered board' })
   expect(await countCanvasInk(viewerCanvas, '#c62828')).toBeGreaterThan(0)
@@ -267,11 +341,34 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   await expect(viewer.getByText('Formula: x^2=4')).toHaveCount(1)
   const displayedB = await viewer.getByText(/Displayed version /).textContent()
   expect(displayedB).not.toBe(displayedA)
+  const boardBeforeAppearance = await observeWorkingBoard(workingRef)
+  expect(boardBeforeAppearance.isError).toBeUndefined()
+  await captureVisualEvidence('quadratic-light-wide.png')
+  const wideZoom = await viewer.getByText(/\d+%/).textContent()
+  const viewCallsBeforeAppearance = viewerToolCalls.length
+  const publicationsBeforeAppearance = publishInvocations
 
   await page.getByLabel('Theme').selectOption('dark')
   await expect(viewer.locator('main')).toHaveClass(/viewer--dark/)
-  expect(await countCanvasInk(viewerCanvas, '#c62828')).toBeGreaterThan(0)
+  await expect(viewer.locator('main')).toHaveAttribute('data-theme', 'dark')
+  expect(await countCanvasInk(viewerCanvas, BOARD_THEMES.dark.background)).toBeGreaterThan(0)
+  expect(await countCanvasInk(viewerCanvas, BOARD_THEMES.dark.grid)).toBeGreaterThan(0)
   await captureVisualEvidence('quadratic-dark-wide.png')
+  await expect(viewer.getByText(/\d+%/)).toHaveText(wideZoom)
+
+  const pinnedThemeButton = viewer.getByRole('button', { name: /Theme: Dark/ })
+  await pinnedThemeButton.click()
+  await expect(viewer.locator('main')).toHaveClass(/viewer--chalkboard/)
+  await expect(viewer.locator('main')).toHaveAttribute('data-theme', 'dark')
+  expect(await countCanvasInk(viewerCanvas, BOARD_THEMES.chalkboard.background)).toBeGreaterThan(0)
+  expect(await countCanvasInk(viewerCanvas, BOARD_THEMES.chalkboard.grid)).toBeGreaterThan(0)
+  await captureVisualEvidence('quadratic-chalkboard-wide.png')
+  await expect(viewer.getByText(/\d+%/)).toHaveText(wideZoom)
+
+  await page.getByLabel('Theme').selectOption('light')
+  await page.getByLabel('Display mode').selectOption('fullscreen')
+  await expect(viewer.locator('main')).toHaveClass(/viewer--chalkboard/)
+  await expect(viewer.locator('main')).toHaveClass(/viewer--fullscreen/)
 
   await page.setViewportSize({ width: 390, height: 844 })
   const compactHostWidth = await page.evaluate(() => ({
@@ -281,16 +378,51 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   expect(compactHostWidth.scrollWidth <= compactHostWidth.clientWidth).toBe(true)
   await page.getByLabel('Display mode').selectOption('inline')
   await expect(viewer.getByRole('heading', { name: 'Quadratic equations' })).toBeVisible()
+  await expect(viewer.locator('main')).toHaveClass(/viewer--chalkboard/)
   await expect(viewer.getByRole('button', { name: 'Zoom in' })).toBeVisible()
-  await expect(viewer.getByRole('button', { name: 'Fit' })).toBeVisible()
+  await expect(viewer.getByRole('button', { name: 'Fit to board' })).toBeVisible()
   await viewer.getByRole('button', { name: 'Zoom in' }).click()
   const zoomedLevel = await viewer.getByText(/\d+%/).textContent()
-  await viewer.getByRole('button', { name: 'Fit' }).click()
+  await viewer.getByRole('button', { name: 'Fit to board' }).click()
   await expect(viewer.getByText(/\d+%/)).not.toHaveText(zoomedLevel)
   const fittedZoom = Number.parseInt((await viewer.getByText(/\d+%/).textContent()).replace('%', ''), 10)
   expect(fittedZoom).toBeGreaterThanOrEqual(60)
   await expect(viewer.getByText(/Displayed version /)).toHaveText(displayedB)
+  await captureVisualEvidence('quadratic-chalkboard-compact.png')
+  const compactZoom = await viewer.getByText(/\d+%/).textContent()
+
+  await viewer.getByRole('button', { name: /Theme: Chalkboard/ }).click()
+  await expect(viewer.locator('main')).toHaveClass(/viewer--light/)
+  expect(await countCanvasInk(viewerCanvas, BOARD_THEMES.light.background)).toBeGreaterThan(0)
+  expect(await countCanvasInk(viewerCanvas, BOARD_THEMES.light.grid)).toBeGreaterThan(0)
+  await captureVisualEvidence('quadratic-light-compact.png')
+  await expect(viewer.getByText(/\d+%/)).toHaveText(compactZoom)
+
+  await viewer.getByRole('button', { name: /Theme: Light/ }).click()
+  await expect(viewer.locator('main')).toHaveClass(/viewer--dark/)
+  expect(await countCanvasInk(viewerCanvas, BOARD_THEMES.dark.background)).toBeGreaterThan(0)
+  expect(await countCanvasInk(viewerCanvas, BOARD_THEMES.dark.grid)).toBeGreaterThan(0)
   await captureVisualEvidence('quadratic-dark-compact.png')
+  await expect(viewer.getByText(/\d+%/)).toHaveText(compactZoom)
+
+  const boardAfterAppearance = await observeWorkingBoard(workingRef)
+  expect(boardAfterAppearance.isError).toBeUndefined()
+  expect(boardAfterAppearance.structuredContent.version).toBe(boardBeforeAppearance.structuredContent.version)
+  expect(boardAfterAppearance.structuredContent.objects).toEqual(boardBeforeAppearance.structuredContent.objects)
+  const fixedFormula = boardAfterAppearance.structuredContent.objects
+    .find(object => object.type === 'formula' && object.latex === 'x^2=4')
+  expect(fixedFormula).toMatchObject({ fill: '#c62828', mathboardInkMode: 'fixed' })
+  expect(viewerToolCalls).toHaveLength(viewCallsBeforeAppearance)
+  expect(publishInvocations).toBe(publicationsBeforeAppearance)
+
+  await page.setViewportSize({ width: 320, height: 740 })
+  const compactViewerWidth = await viewer.locator('main').evaluate(() => ({
+    clientWidth: document.documentElement.clientWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+  }))
+  expect(compactViewerWidth.scrollWidth <= compactViewerWidth.clientWidth).toBe(true)
+  await expect(viewer.getByRole('button', { name: /Reset zoom to 100%/ })).toBeVisible()
+  await expect(viewer.getByRole('button', { name: 'Fit to board' })).toBeVisible()
 
   await page.getByLabel('Block external navigation').check()
   await viewer.getByRole('button', { name: 'Open in MathBoard' }).click()
@@ -300,6 +432,7 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
 
   await viewer.getByRole('button', { name: 'Refresh' }).click()
   await expect(viewer.getByText('Formula: x^2=4')).toHaveCount(1)
+  await expect(viewer.locator('main')).toHaveClass(/viewer--dark/)
   await expect(viewer.getByRole('button', { name: 'Open editable copy' })).toBeVisible()
   expect(publishInvocations).toBe(2)
 
@@ -327,6 +460,28 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   const imported = (await localBoardRecords(page)).find(record => record.title === 'Quadratic equations')
   const remoteIds = new Set(remoteSnapshot.objects.map(object => object.id))
   expect(imported.document.objects.every(object => !remoteIds.has(object.id))).toBe(true)
+  const standaloneWordmark = await page.locator('.logo').evaluate(async logo => {
+    await document.fonts.ready
+    const style = getComputedStyle(logo)
+    return {
+      fontFamily: style.fontFamily,
+      fontLoaded: document.fonts.check('24px Satisfy'),
+      color: style.color,
+      backgroundColor: style.backgroundColor,
+      borderColor: style.borderColor,
+      borderWidth: style.borderWidth,
+      borderRadius: style.borderRadius,
+    }
+  })
+  expect(standaloneWordmark.fontFamily).toContain('Satisfy')
+  expect(standaloneWordmark).toMatchObject({
+    fontLoaded: true,
+    color: 'rgb(245, 245, 245)',
+    backgroundColor: 'rgb(61, 61, 61)',
+    borderColor: 'rgb(210, 180, 140)',
+    borderWidth: '4px',
+    borderRadius: '8px',
+  })
   await expect(page.getByText('Loading board…')).toHaveCount(0)
 
   const formula = imported.document.objects.find(object => object.latex === 'x^2=4')

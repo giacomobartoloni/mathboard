@@ -67,6 +67,42 @@ function makeViewer() {
   return viewer
 }
 
+function withGridDocument(callback) {
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  const patternCanvases = []
+  globalThis.document = {
+    createElement(tagName) {
+      assert.equal(tagName, 'canvas')
+      const operations = []
+      const context = {
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 0,
+        fillRect(...coordinates) { operations.push({ type: 'fill', color: this.fillStyle, coordinates }) },
+        beginPath() { operations.push({ type: 'begin' }) },
+        moveTo(...coordinates) { operations.push({ type: 'move', coordinates }) },
+        lineTo(...coordinates) { operations.push({ type: 'line', coordinates }) },
+        stroke() { operations.push({ type: 'stroke', color: this.strokeStyle, width: this.lineWidth }) },
+      }
+      const canvas = {
+        width: 0,
+        height: 0,
+        operations,
+        getContext: () => context,
+      }
+      patternCanvases.push(canvas)
+      return canvas
+    },
+  }
+
+  try {
+    return callback(patternCanvases)
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument)
+    else delete globalThis.document
+  }
+}
+
 test('board tool input keeps refresh unavailable until its first result arrives', () => {
   const viewer = makeViewer()
   viewer.boardRef = null
@@ -77,6 +113,112 @@ test('board tool input keeps refresh unavailable until its first result arrives'
   })
 
   assert.equal(viewer.loading, true)
+})
+
+test('viewer uses the native 40-unit themed grid as its canvas background', () => {
+  withGridDocument(patternCanvases => {
+    const viewer = makeViewer()
+    for (const [themeName, theme] of Object.entries(BOARD_THEMES)) {
+      viewer.themeName = themeName
+      component.methods.applyThemeToObjects.call(viewer)
+
+      const pattern = viewer.canvas.backgroundColor
+      assert.equal(typeof pattern, 'object', `${themeName} should use a Fabric pattern`)
+      assert.equal(pattern.repeat, 'repeat')
+      assert.equal(pattern.source.width, 40)
+      assert.equal(pattern.source.height, 40)
+      assert.deepEqual(pattern.source.operations[0], {
+        type: 'fill',
+        color: theme.background,
+        coordinates: [0, 0, 40, 40],
+      })
+      assert.equal(pattern.source.operations.filter(operation => operation.type === 'stroke').length, 2)
+      assert.ok(pattern.source.operations
+        .filter(operation => operation.type === 'stroke')
+        .every(operation => operation.color === theme.grid && operation.width === 1))
+    }
+    assert.equal(patternCanvases.length, Object.keys(BOARD_THEMES).length)
+  })
+})
+
+test('zoom reset restores 100 percent around the viewport center', () => {
+  const viewer = makeViewer()
+  viewer.zoom = 2
+  viewer.translateX = 25
+  viewer.translateY = -30
+  viewer.canvas.getWidth = () => 400
+  viewer.canvas.getHeight = () => 300
+  viewer.canvas.requestRenderAll = () => {}
+
+  component.methods.resetZoom?.call(viewer)
+
+  assert.equal(viewer.zoom, 1)
+  assert.deepEqual(viewer.canvas.viewportTransform, [1, 0, 0, 1, 112.5, 60])
+})
+
+test('theme changes retain the displayed version and viewport transform', () => {
+  const viewer = makeViewer()
+  viewer.themeName = 'light'
+  viewer.zoom = 1.65
+  viewer.translateX = -42
+  viewer.translateY = 76
+  viewer.displayedVersion = 'committed-version'
+  viewer.canvas.viewportTransform = [1.65, 0, 0, 1.65, -42, 76]
+  const viewportTransform = [...viewer.canvas.viewportTransform]
+
+  viewer.setTheme('dark')
+
+  assert.equal(viewer.themeName, 'dark')
+  assert.equal(viewer.zoom, 1.65)
+  assert.equal(viewer.translateX, -42)
+  assert.equal(viewer.translateY, 76)
+  assert.equal(viewer.displayedVersion, 'committed-version')
+  assert.deepEqual(viewer.canvas.viewportTransform, viewportTransform)
+})
+
+test('fit keeps board content inside the clear area beneath viewer overlays', () => {
+  const viewer = makeViewer()
+  viewer.canvas.getWidth = () => 1280
+  viewer.canvas.getHeight = () => 800
+  viewer.canvas.requestRenderAll = () => {}
+  viewer.objects = [{ getBoundingRect: () => ({ left: 0, top: 0, width: 400, height: 500 }) }]
+
+  component.methods.fitToBoard.call(viewer)
+
+  assert.deepEqual(viewer.canvas.viewportTransform, [1.272, 0, 0, 1.272, 385.6, 88])
+})
+
+test('compact fit keeps board content clear of the stacked header and viewing controls', () => {
+  const viewer = makeViewer()
+  viewer.canvas.getWidth = () => 320
+  viewer.canvas.getHeight = () => 740
+  viewer.canvas.requestRenderAll = () => {}
+  viewer.objects = [{ getBoundingRect: () => ({ left: 0, top: 0, width: 400, height: 500 }) }]
+
+  component.methods.fitToBoard.call(viewer)
+
+  assert.deepEqual(viewer.canvas.viewportTransform, [0.72, 0, 0, 0.72, 16, 210])
+})
+
+test('viewer follows host theme until a local theme cycle pins the three-theme order', () => {
+  const viewer = makeViewer()
+
+  component.methods.applyHostContext.call(viewer, { theme: 'dark', displayMode: 'inline' })
+  assert.equal(viewer.themeName, 'dark')
+  assert.equal(viewer.themeMode, 'automatic')
+
+  component.methods.cycleTheme?.call(viewer)
+  assert.equal(viewer.themeName, 'chalkboard')
+  assert.equal(viewer.themeMode, 'manual')
+
+  component.methods.applyHostContext.call(viewer, { theme: 'light', displayMode: 'fullscreen' })
+  assert.equal(viewer.themeName, 'chalkboard')
+  assert.equal(viewer.displayMode, 'fullscreen')
+
+  component.methods.cycleTheme.call(viewer)
+  assert.equal(viewer.themeName, 'light')
+  component.methods.cycleTheme.call(viewer)
+  assert.equal(viewer.themeName, 'dark')
 })
 
 test('tool cancellation releases loading without replacing the committed frame', () => {
@@ -186,7 +328,7 @@ test('viewer theme changes preserve an AUTO rectangle with an explicitly absent 
   const { objects: editorObjects } = await materializeBoardDocument(document, { buildFormula: async () => null })
   const viewer = { ...component.data(), ...component.methods, themeName: 'dark', formulaRenderer: { syncInk() {} } }
   const canvas = { backgroundColor: '', renderAll() {} }
-  component.methods.applyThemeToObjects.call(viewer, canvas, viewerObjects)
+  withGridDocument(() => component.methods.applyThemeToObjects.call(viewer, canvas, viewerObjects))
 
   drawBoardComponent.methods._syncObjectAutoInk.call({
     _boardObjectPolicy: new BoardObjectPolicy(),
@@ -213,17 +355,19 @@ test('viewer and editor recolor formulas only when their semantic ink mode is AU
     drawBoardComponent.methods._syncObjectAutoInk.call(drawBoard, formula, BOARD_THEMES.dark)
   }
 
-  syncBoth()
-  assert.deepEqual(viewerSync, [])
-  assert.deepEqual(editorSync, [])
-  formula.mathboardInkMode = 'auto'
-  syncBoth()
-  assert.deepEqual(viewerSync, ['auto'])
-  assert.deepEqual(editorSync, ['auto'])
-  formula.mathboardInkMode = 'fixed'
-  syncBoth()
-  assert.deepEqual(viewerSync, ['auto'])
-  assert.deepEqual(editorSync, ['auto'])
+  withGridDocument(() => {
+    syncBoth()
+    assert.deepEqual(viewerSync, [])
+    assert.deepEqual(editorSync, [])
+    formula.mathboardInkMode = 'auto'
+    syncBoth()
+    assert.deepEqual(viewerSync, ['auto'])
+    assert.deepEqual(editorSync, ['auto'])
+    formula.mathboardInkMode = 'fixed'
+    syncBoth()
+    assert.deepEqual(viewerSync, ['auto'])
+    assert.deepEqual(editorSync, ['auto'])
+  })
 })
 
 

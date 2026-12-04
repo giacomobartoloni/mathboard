@@ -4,17 +4,32 @@ Copyright (C) 2026 Giacomo Bartoloni
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <template>
-  <main class="viewer" :class="[`viewer--${displayMode}`, `viewer--${themeName}`]">
-    <header class="viewer__header">
-      <div class="viewer__title-group">
-        <h1>{{ title || 'MathBoard' }}</h1>
+  <main class="viewer" :class="[`viewer--${displayMode}`, `viewer--${themeName}`]" :data-theme="chromeTheme">
+    <section ref="viewport" class="viewer__viewport" aria-label="Board preview"
+      @pointerdown="startPan" @pointermove="movePan" @pointerup="endPan"
+      @pointercancel="endPan" @lostpointercapture="endPan">
+      <canvas ref="boardCanvas" role="img" :aria-label="`${title || 'MathBoard'} rendered board`"></canvas>
+      <p id="board-description" class="viewer__sr-only" role="note">{{ accessibleSummary }}</p>
+      <div v-if="hasBoard && document && document.objects.length === 0" class="viewer__empty">
+        <strong>This board is empty.</strong>
+        <span>Ask the authoring agent to add a formula or explanation.</span>
       </div>
-      <div class="viewer__toolbar" role="toolbar" aria-label="Board viewing controls">
-        <button type="button" aria-label="Zoom out" :disabled="!hasBoard" @click="zoomBy(1 / 1.2)">−</button>
-        <span class="viewer__zoom" aria-live="polite">{{ Math.round(zoom * 100) }}%</span>
-        <button type="button" aria-label="Zoom in" :disabled="!hasBoard" @click="zoomBy(1.2)">+</button>
-        <button type="button" :disabled="!hasBoard" @click="fitToBoard">Fit</button>
-        <button type="button" :disabled="!boardRef || loading" @click="refresh">Refresh</button>
+      <div v-if="loading && !hasBoard" class="viewer__loading" role="status">Loading board…</div>
+    </section>
+
+    <header class="viewer__header">
+      <div class="viewer__identity">
+        <div class="viewer__title-group">
+          <MathBoardWordmark />
+          <h1>{{ title || 'Board preview' }}</h1>
+        </div>
+        <p v-if="status" class="viewer__status" :class="{ 'viewer__status--error': statusIsError }"
+          :role="statusIsError ? 'alert' : 'status'" aria-live="polite">
+          {{ status }}
+        </p>
+      </div>
+      <div class="viewer__actions" role="group" aria-label="Board actions">
+        <button type="button" class="viewer__refresh" :disabled="!boardRef || loading" @click="refresh">Refresh</button>
         <button type="button" class="viewer__primary"
           :disabled="!hasBoard || !boardRef || displayedBoardId !== boardRef.id || loading || publishing
             || (publicationUnknown && !publicationRecovery)"
@@ -26,27 +41,28 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       </div>
     </header>
 
-    <p v-if="status" class="viewer__status" :class="{ 'viewer__status--error': statusIsError }"
-      :role="statusIsError ? 'alert' : 'status'" aria-live="polite">
-      {{ status }}
-    </p>
-
-    <section class="viewer__board-frame" aria-label="Board preview">
-      <div ref="viewport" class="viewer__viewport" @pointerdown="startPan" @pointermove="movePan"
-        @pointerup="endPan" @pointercancel="endPan" @lostpointercapture="endPan">
-        <canvas ref="boardCanvas" role="img" :aria-label="`${title || 'MathBoard'} rendered board`"></canvas>
-        <p id="board-description" class="viewer__sr-only" role="note">{{ accessibleSummary }}</p>
-        <div v-if="hasBoard && document && document.objects.length === 0" class="viewer__empty">
-          <strong>This board is empty.</strong>
-          <span>Ask the authoring agent to add a formula or explanation.</span>
-        </div>
-        <div v-if="loading && !hasBoard" class="viewer__loading" role="status">Loading board…</div>
-      </div>
-    </section>
+    <ZoomPanel
+      :zoom-level="zoom"
+      :board-theme="themeName"
+      :show-history="false"
+      :show-fit="true"
+      :show-shortcuts="false"
+      :fullscreen-supported="false"
+      :disabled="!hasBoard"
+      @zoom-out="zoomBy(1 / 1.2)"
+      @reset-zoom="resetZoom"
+      @zoom-in="zoomBy(1.2)"
+      @fit="fitToBoard"
+      @cycle-theme="cycleTheme"
+    />
 
     <footer class="viewer__footer">
-      <span>{{ displayedVersion ? `Displayed version ${displayedVersion}` : 'No version loaded' }}</span>
-      <span v-if="hasBoard">Drag the board to pan · Zoom controls change the view only</span>
+      <span v-if="hasBoard" class="viewer__pan-hint">Drag the board to pan · Zoom controls change the view only</span>
+      <details v-if="displayedVersion" class="viewer__version">
+        <summary>Version details</summary>
+        <code>Displayed version {{ displayedVersion }}</code>
+      </details>
+      <span v-else>No version loaded</span>
     </footer>
   </main>
 </template>
@@ -56,8 +72,11 @@ import { StaticCanvas } from 'fabric'
 import { BoardObjectPolicy } from '../../board/BoardObjectPolicy.js'
 import { materializeBoardDocument } from '../../board/persistence/materializeBoardDocument.js'
 import { disposeMaterializedObject } from '../../board/objects/materialize.js'
+import { createBoardGridPattern } from '../../board/presentation/createBoardGridPattern.js'
 import { syncObjectAutoInk } from '../../config/colors.js'
-import { BOARD_THEMES } from '../../config/themes.js'
+import { BOARD_THEMES, cycleBoardTheme, normalizeBoardTheme, uiThemeForBoardTheme } from '../../config/themes.js'
+import MathBoardWordmark from '../../components/MathBoardWordmark.vue'
+import ZoomPanel from '../../components/ZoomPanel.vue'
 import { buildFormulaFromSemanticSpec } from '../../formulas/buildFormulaFromSemanticSpec.js'
 import { MathJaxRuntime } from '../../formulas/MathJaxRuntime.js'
 import { MathJaxSvgFormulaRenderer } from '../../formulas/MathJaxSvgFormulaRenderer.js'
@@ -66,6 +85,7 @@ const boardPolicy = new BoardObjectPolicy()
 
 export default {
   name: 'McpBoardViewer',
+  components: { MathBoardWordmark, ZoomPanel },
   props: {
     host: { type: Object, required: true },
   },
@@ -83,6 +103,7 @@ export default {
       translateX: 0,
       translateY: 0,
       themeName: 'light',
+      themeMode: 'automatic',
       displayMode: 'inline',
       loading: false,
       publishing: false,
@@ -105,6 +126,9 @@ export default {
     hasBoard() {
       return this.displayedVersion !== ''
     },
+    chromeTheme() {
+      return uiThemeForBoardTheme(this.themeName)
+    },
   },
   mounted() {
     this.formulaRenderer = new MathJaxSvgFormulaRenderer(new MathJaxRuntime())
@@ -112,7 +136,7 @@ export default {
       selection: false,
       renderOnAddRemove: false,
       enableRetinaScaling: true,
-      backgroundColor: BOARD_THEMES.light.background,
+      backgroundColor: createBoardGridPattern(BOARD_THEMES.light),
     })
     this.resizeObserver = new ResizeObserver(() => this.resizeCanvas())
     this.resizeObserver.observe(this.$refs.viewport)
@@ -159,7 +183,9 @@ export default {
       this.applyHostContext(event.detail || {})
     },
     applyHostContext(context) {
-      if (context.theme === 'dark' || context.theme === 'light') this.setTheme(context.theme)
+      if (this.themeMode === 'automatic' && (context.theme === 'dark' || context.theme === 'light')) {
+        this.setTheme(context.theme)
+      }
       if (['inline', 'fullscreen', 'pip'].includes(context.displayMode)) this.displayMode = context.displayMode
     },
     onToolInput(event) {
@@ -342,7 +368,7 @@ export default {
         selection: false,
         renderOnAddRemove: false,
         enableRetinaScaling: true,
-        backgroundColor: BOARD_THEMES[this.themeName].background,
+        backgroundColor: createBoardGridPattern(BOARD_THEMES[this.themeName]),
       })
       try {
         stagingCanvas.add(...objects)
@@ -383,17 +409,22 @@ export default {
     fitToBoard() {
       if (!this.canvas) return
       const bounds = this.objectBounds()
-      const padding = 28
+      const compact = this.canvas.getWidth() <= 720
+      const safeArea = compact
+        ? { left: 16, top: 172, right: 16, bottom: 132 }
+        : { left: 0, top: 88, right: 0, bottom: 76 }
+      const availableWidth = this.canvas.getWidth() - safeArea.left - safeArea.right
+      const availableHeight = this.canvas.getHeight() - safeArea.top - safeArea.bottom
       if (!bounds) {
         this.zoom = 1
-        this.translateX = Math.max(0, (this.canvas.getWidth() - padding * 2) / 2)
-        this.translateY = Math.max(0, (this.canvas.getHeight() - padding * 2) / 2)
+        this.translateX = 0
+        this.translateY = 0
       } else {
         this.zoom = Math.max(0.1, Math.min(3,
-          (this.canvas.getWidth() - padding * 2) / bounds.width,
-          (this.canvas.getHeight() - padding * 2) / bounds.height))
-        this.translateX = (this.canvas.getWidth() - bounds.width * this.zoom) / 2 - bounds.left * this.zoom
-        this.translateY = (this.canvas.getHeight() - bounds.height * this.zoom) / 2 - bounds.top * this.zoom
+          availableWidth / bounds.width,
+          availableHeight / bounds.height))
+        this.translateX = safeArea.left + (availableWidth - bounds.width * this.zoom) / 2 - bounds.left * this.zoom
+        this.translateY = safeArea.top + (availableHeight - bounds.height * this.zoom) / 2 - bounds.top * this.zoom
       }
       this.applyTransform()
     },
@@ -409,6 +440,9 @@ export default {
       this.translateX = centerX - worldX * next
       this.translateY = centerY - worldY * next
       this.applyTransform()
+    },
+    resetZoom() {
+      this.zoomBy(1 / this.zoom)
     },
     startPan(event) {
       if (!this.hasBoard || event.button !== 0) return
@@ -428,14 +462,19 @@ export default {
       event.currentTarget.classList.remove('viewer__viewport--panning')
     },
     setTheme(themeName) {
-      if (this.themeName === themeName && this.canvas) return
-      this.themeName = themeName
+      const normalized = normalizeBoardTheme(themeName)
+      if (this.themeName === normalized && this.canvas) return
+      this.themeName = normalized
       this.applyThemeToObjects()
+    },
+    cycleTheme() {
+      this.themeMode = 'manual'
+      this.setTheme(cycleBoardTheme(this.themeName))
     },
     applyThemeToObjects(canvas = this.canvas, objects = this.objects) {
       if (!canvas) return
       const theme = BOARD_THEMES[this.themeName]
-      canvas.backgroundColor = theme.background
+      canvas.backgroundColor = createBoardGridPattern(theme)
       const update = object => {
         syncObjectAutoInk(object, theme, {
           formulaRenderer: this.formulaRenderer,
@@ -617,64 +656,55 @@ export default {
 <style>
 :root {
   font-family: Avenir, Helvetica, Arial, sans-serif;
-  color: #17212b;
-  background: #f3f6f9;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 280px; min-height: 100vh; background: #f3f6f9; }
+body { margin: 0; min-width: 280px; min-height: 100vh; background: var(--surface-muted); }
 button { font: inherit; }
 
 .viewer {
-  --surface: #ffffff;
-  --text: #17212b;
-  --muted: #596777;
-  --border: #d7e0e8;
-  --accent: #145ac7;
-  display: flex;
+  position: relative;
+  width: 100%;
   min-height: 100vh;
-  flex-direction: column;
-  gap: 12px;
-  padding: 18px;
-  color: var(--text);
-  background: #f3f6f9;
+  overflow: hidden;
+  color: var(--text-primary);
+  background: var(--surface-muted);
 }
-.viewer--dark { --surface: #1e1e22; --text: #f5f5f5; --muted: #c1c6ce; --border: #42444b; --accent: #8db9ff; background: #17181b; }
-.viewer__header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.viewer__title-group { min-width: 0; }
-.viewer h1 { margin: 0; overflow-wrap: anywhere; font-size: clamp(1.05rem, 3vw, 1.45rem); line-height: 1.25; }
-.viewer__toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
-.viewer__toolbar button { min-height: 36px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: var(--surface); cursor: pointer; }
-.viewer__toolbar button:hover:not(:disabled) { border-color: var(--accent); }
-.viewer__toolbar button:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; }
-.viewer__toolbar button:disabled { cursor: not-allowed; opacity: 0.55; }
-.viewer__toolbar .viewer__primary { border-color: var(--accent); color: #fff; background: #145ac7; font-weight: 650; }
-.viewer--dark .viewer__toolbar .viewer__primary { color: #15191e; background: #8db9ff; }
-.viewer__zoom { min-width: 3.2em; color: var(--muted); text-align: center; font-size: 0.78rem; font-variant-numeric: tabular-nums; }
-.viewer__status { margin: 0; padding: 8px 10px; border-radius: 7px; color: var(--muted); background: var(--surface); font-size: 0.85rem; }
-.viewer__status--error { color: #9c2525; background: #fff1f0; }
-.viewer--dark .viewer__status--error { color: #ffb4ad; background: #3a2020; }
-.viewer__board-frame { min-height: 320px; flex: 1; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
-.viewer__viewport { position: relative; width: 100%; height: max(320px, min(70vh, 680px)); overflow: hidden; cursor: grab; touch-action: none; }
+.viewer__header { position: absolute; z-index: 20; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; pointer-events: none; }
+.viewer__identity { min-width: 0; pointer-events: none; }
+.viewer__title-group { display: flex; min-width: 0; align-items: center; gap: 12px; }
+.viewer__title-group .logo { margin-right: 0; }
+.viewer h1 { min-width: 0; max-width: min(45vw, 560px); margin: 0; overflow-wrap: anywhere; color: var(--text-secondary); font-size: clamp(1rem, 2.5vw, 1.2rem); font-weight: 500; line-height: 1.25; }
+.viewer__status { max-width: min(520px, 90vw); margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-secondary); background: var(--surface-secondary); font-size: 0.85rem; }
+.viewer__status--error { color: var(--danger); background: var(--danger-hover); }
+.viewer__viewport { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--surface-secondary); cursor: grab; touch-action: none; }
 .viewer__viewport--panning { cursor: grabbing; }
 .viewer__viewport .canvas-container { position: absolute !important; inset: 0; }
 .viewer__viewport canvas { display: block; }
-.viewer__empty, .viewer__loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 8px; padding: 20px; color: var(--muted); text-align: center; pointer-events: none; }
+.viewer__empty, .viewer__loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 8px; padding: 20px; color: var(--text-secondary); text-align: center; pointer-events: none; }
 .viewer__sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-.viewer__empty strong { color: var(--text); }
-.viewer__footer { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 0.75rem; overflow-wrap: anywhere; }
-.viewer--fullscreen .viewer__viewport { height: max(420px, 78vh); }
-.viewer--pip { padding: 10px; gap: 8px; }
-.viewer--pip .viewer__footer span:last-child { display: none; }
+.viewer__empty strong { color: var(--text-primary); }
+.viewer__actions { display: flex; flex: 0 0 auto; align-items: stretch; justify-content: flex-end; gap: 8px; pointer-events: auto; }
+.viewer__actions button { min-height: 44px; padding: 8px 14px; border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-primary); background: var(--surface-secondary); box-shadow: var(--panel-shadow); cursor: pointer; }
+.viewer__actions button:hover:not(:disabled) { background: var(--hover-bg); }
+.viewer__actions button:focus-visible { outline: 2px solid var(--selected-bg); outline-offset: 2px; }
+.viewer__actions button:disabled { cursor: not-allowed; opacity: 0.55; }
+.viewer__actions .viewer__primary { border-color: var(--selected-bg); color: var(--selected-text); background: var(--selected-bg); font-weight: 650; }
+.viewer__actions .viewer__primary:hover:not(:disabled) { filter: brightness(1.08); }
+.viewer__footer { position: absolute; z-index: 20; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); display: flex; align-items: center; justify-content: flex-end; gap: 10px; color: var(--text-muted); font-size: 0.75rem; overflow-wrap: anywhere; pointer-events: auto; }
+.viewer__version summary { cursor: pointer; color: var(--text-secondary); }
+.viewer__version code { display: block; max-width: 100%; padding-top: 5px; overflow-wrap: anywhere; color: var(--text-muted); font-size: 0.7rem; }
+.viewer--pip .viewer__header { top: 8px; left: 8px; right: 8px; }
+.viewer--pip .viewer__pan-hint { display: none; }
 @media (max-width: 720px) {
-  .viewer { padding: 12px; gap: 9px; }
-  .viewer__header { align-items: flex-start; flex-direction: column; }
-  .viewer__toolbar { width: 100%; justify-content: flex-start; }
-  .viewer__toolbar button { min-height: 40px; }
-  .viewer__board-frame { min-height: 300px; }
-  .viewer__viewport { height: min(58vh, 520px); min-height: 300px; }
-  .viewer__footer { flex-direction: column; }
+  .viewer__header { flex-direction: column; gap: 8px; }
+  .viewer__title-group { align-items: flex-start; flex-direction: column; gap: 6px; }
+  .viewer h1 { max-width: 90vw; }
+  .viewer__actions { width: 100%; gap: 6px; }
+  .viewer__actions .viewer__primary { flex: 1 1 180px; }
+  .viewer__footer { right: 12px; bottom: max(68px, calc(env(safe-area-inset-bottom) + 60px)); }
+  .viewer__pan-hint { display: none; }
 }
 </style>
