@@ -22,7 +22,7 @@ import { renderOpenBoardCTA, renderScreenshot } from '../lib/render-components.m
 import { linearFunctionStampPayload } from '../data/linear-function-stamp.mjs'
 
 export default {
-  lastmod: '2026-11-09',
+  lastmod: '2026-12-02',
   path: '/examples/graph-linear-function/',
   title: 'How to Graph a Linear Function Step by Step | MathBoard',
   description:
@@ -166,6 +166,7 @@ export default {
   <h2>Explain it on your own board</h2>
   <p>
     Build a line, annotate the slope and invite the student to predict the next point.
+    Then try the <a href="/examples/spot-the-wrong-slope/">Spot the wrong slope classroom activity</a>.
     MathBoard is free, open source and works in the browser without an account.
   </p>
   <p class="cta-row">${renderOpenBoardCTA({ placement: 'linear-function-bottom' })} <a class="button" href="/math-whiteboard/">About the math whiteboard</a></p>
