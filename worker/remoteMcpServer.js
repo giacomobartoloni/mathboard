@@ -11,6 +11,8 @@ import {
   RESOURCE_MIME_TYPE,
 } from '@modelcontextprotocol/ext-apps/server'
 import { z } from 'zod'
+import { BOARD_CONTROLLER_ERROR_CODES as C } from '../src/board/BoardControllerError.js'
+import { PLOT_COLORS } from '../src/plots/plotSpec.js'
 import {
   createWorkingBoard,
   mutateWorkingBoard,
@@ -30,15 +32,18 @@ const expectedVersion = z.string().min(1).max(128)
 const position = {
   left: z.number().finite().min(-100000).max(100000).optional(),
   top: z.number().finite().min(-100000).max(100000).optional(),
+  opacity: z.number().min(0).max(1).optional(),
+}
+const createPosition = {
+  ...position,
   originX: z.literal('left').optional(),
   originY: z.literal('top').optional(),
-  opacity: z.number().min(0).max(1).optional(),
 }
 const paint = z.union([z.string().max(128), z.null()])
 const inkMode = z.enum(['auto', 'fixed'])
 
 const rectSpec = z.object({
-  type: z.literal('rect'), ...position,
+  type: z.literal('rect'), ...createPosition,
   width: z.number().finite().gt(0).max(100000),
   height: z.number().finite().gt(0).max(100000),
   rx: z.number().finite().min(0).max(100000).optional(),
@@ -49,7 +54,7 @@ const rectSpec = z.object({
 }).strict()
 
 const textSpec = z.object({
-  type: z.literal('text'), ...position,
+  type: z.literal('text'), ...createPosition,
   text: z.string().max(5000),
   fontSize: z.number().finite().gt(0).max(100000).optional(),
   fontFamily: z.string().max(128).optional(),
@@ -58,7 +63,7 @@ const textSpec = z.object({
 }).strict()
 
 const formulaSpec = z.object({
-  type: z.literal('formula'), ...position,
+  type: z.literal('formula'), ...createPosition,
   latex: z.string().min(1).max(2048),
   fill: paint.optional(), stroke: paint.optional(), mathboardInkMode: inkMode.optional(),
 }).strict()
@@ -70,7 +75,7 @@ const plotWindow = z.object({
   yMax: z.number().finite().min(-1e12).max(1e12),
 }).strict()
 const plotSpec = z.object({
-  type: z.literal('plot'), ...position,
+  type: z.literal('plot'), ...createPosition,
   syntax: z.literal('latex-v1'),
   latex: z.string().min(1).max(2048),
   mathWindow: plotWindow,
@@ -80,7 +85,7 @@ const plotSpec = z.object({
   }).strict(),
   axes: z.boolean(), grid: z.boolean(),
   axisNumbers: z.boolean().optional(), border: z.boolean().optional(),
-  transparentBackground: z.boolean().optional(), color: z.string().max(32).optional(),
+  transparentBackground: z.boolean().optional(), color: z.enum(PLOT_COLORS).optional(),
 }).strict()
 
 const createSpec = z.discriminatedUnion('type', [rectSpec, textSpec, formulaSpec, plotSpec])
@@ -98,7 +103,7 @@ const boardPatch = z.object({
   frame: plotSpec.shape.frame.optional(),
   axes: z.boolean().optional(), grid: z.boolean().optional(),
   axisNumbers: z.boolean().optional(), border: z.boolean().optional(),
-  transparentBackground: z.boolean().optional(), color: z.string().max(32).optional(),
+  transparentBackground: z.boolean().optional(), color: z.enum(PLOT_COLORS).optional(),
 }).strict()
 
 const createBoardInput = z.object({ title: z.string().max(200).optional() }).strict()
@@ -134,9 +139,10 @@ const TOOL_ERROR_MESSAGES = {
   invalid_command: ['invalid_arguments', 'The document command is invalid.'],
   unsupported_board_method: ['unsupported_command', 'This document command is not supported.'],
   unsupported_object_type: ['unsupported_object_type', 'This object type is not supported remotely.'],
-  unsupported_nested_object_mutation: ['unsupported_object_operation', 'Nested objects cannot be changed remotely.'],
-  invalid_object_spec: ['invalid_arguments', 'The semantic object specification is invalid.'],
-  object_not_found: ['object_not_found', 'The semantic object no longer exists.'],
+  [C.NESTED_OBJECT_UNSUPPORTED]: ['unsupported_object_operation', 'Nested objects cannot be changed remotely.'],
+  [C.INVALID_SPEC]: ['invalid_arguments', 'The semantic object specification is invalid.'],
+  [C.INVALID_PATCH]: ['invalid_arguments', 'The semantic object patch is invalid.'],
+  [C.OBJECT_NOT_FOUND]: ['object_not_found', 'The semantic object no longer exists.'],
   invalid_title: ['invalid_arguments', 'The board title is invalid.'],
   storage_unavailable: ['storage_failure', 'Board storage is temporarily unavailable.'],
   execution_unknown: ['unknown_execution_outcome', 'The write outcome is unknown. Read the board before retrying.'],
