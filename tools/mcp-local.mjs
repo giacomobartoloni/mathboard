@@ -12,18 +12,23 @@ import { fileURLToPath } from 'node:url'
 
 const root = resolve(fileURLToPath(new URL('../', import.meta.url)))
 const mode = process.argv[2]
+const args = process.argv.slice(3)
+const skipBuild = args.length === 1 && args[0] === '--skip-build'
 const hostOrigin = 'http://127.0.0.1:8787'
 const viewerOrigin = 'http://127.0.0.1:8788'
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 const cli = name => resolve(root, 'node_modules', '.bin', process.platform === 'win32' ? `${name}.cmd` : name)
 
-if (!['dev', 'protocol', 'e2e'].includes(mode)) {
-  process.stderr.write('Usage: node tools/mcp-local.mjs <dev|protocol|e2e>\n')
+if (!['dev', 'protocol', 'e2e'].includes(mode) || (args.length && (!skipBuild || mode !== 'e2e'))) {
+  process.stderr.write('Usage: node tools/mcp-local.mjs <dev|protocol|e2e> [--skip-build (e2e only)]\n')
   process.exit(2)
 }
 
-const build = spawnSync(npm, ['run', 'build:mcp-local'], { cwd: root, stdio: 'inherit' })
-if (build.status !== 0) process.exit(build.status || 1)
+// CI can reuse the local-only build produced by the protocol suite.
+if (!skipBuild) {
+  const build = spawnSync(npm, ['run', 'build:mcp-local'], { cwd: root, stdio: 'inherit' })
+  if (build.status !== 0) process.exit(build.status || 1)
+}
 
 const persistence = mkdtempSync(join(tmpdir(), 'mathboard-mcp-local-'))
 const children = []
