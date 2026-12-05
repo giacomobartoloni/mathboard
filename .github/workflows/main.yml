@@ -36,11 +36,20 @@ jobs:
       - name: Node tests
         run: npm run test:unit
 
+      - name: Local R2 integration
+        run: npm run test:integration:r2
+
+      - name: Local workerd integration
+        run: npm run test:integration:workerd
+
       - name: Production build
         run: npm run build
 
       - name: Assert production has no development instrumentation
         run: npm run assert:no-e2e-hook
+
+      - name: Production MCP isolation
+        run: node --test tests/integration/productionMcpIsolation.test.js
 
   e2e:
     name: E2E (Chromium)
@@ -66,6 +75,28 @@ jobs:
 
       - name: Test agent bridge
         run: npm run test:agent-bridge
+
+      - name: Local MCP protocol integration
+        run: npm run test:integration:mcp
+
+      - name: MCP Apps E2E
+        run: npm run test:e2e:mcp -- --skip-build
+
+      # Explicit synthetic visual evidence only; never upload MCP traces or protocol diagnostics.
+      - name: Upload MCP Apps visual evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: mcp-apps-synthetic-visual-evidence
+          path: |
+            /tmp/mathboard-mcp-artifacts/quadratic-light-wide.png
+            /tmp/mathboard-mcp-artifacts/quadratic-dark-wide.png
+            /tmp/mathboard-mcp-artifacts/quadratic-chalkboard-wide.png
+            /tmp/mathboard-mcp-artifacts/quadratic-light-compact.png
+            /tmp/mathboard-mcp-artifacts/quadratic-dark-compact.png
+            /tmp/mathboard-mcp-artifacts/quadratic-chalkboard-compact.png
+            /tmp/mathboard-mcp-artifacts/editable-copy-imported.png
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload Playwright diagnostics
         if: failure()

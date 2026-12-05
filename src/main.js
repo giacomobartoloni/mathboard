@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
 import { mountMathBoard } from './app-bootstrap.js'
+import './styles/chromeTokens.css'
 import '@fontsource/satisfy/400.css'
 
 mountMathBoard()
