@@ -9,6 +9,7 @@ import { BoardControllerError, BOARD_CONTROLLER_ERROR_CODES as C } from '../Boar
 import { validateCreateSpec, validateObjectPatch } from '../objects/validateCreateSpec.js'
 import { normalizeCreateOrigins } from '../objects/normalizeCreateOrigins.js'
 import { normalizeExplicitPaint, normalizeUpdatePaint } from '../objects/normalizeExplicitPaint.js'
+import { hasPaint } from '../objects/shapeInk.js'
 import { assertPublicPlotCreates } from './plotPublicContract.js'
 import { PLOT_KEYS, plotSemanticProps } from '../../plots/plotSpec.js'
 import { boardDocumentVersionForObjects, validateBoardDocument } from '../persistence/schema.js'
@@ -100,7 +101,7 @@ function createNode(spec) {
       node.fill = node.fill === undefined ? '#000000' : node.fill
       node.stroke = node.stroke === undefined ? (node.mathboardInkMode === 'auto' ? '#000000' : null) : node.stroke
     } else {
-      node.fill = node.fill ?? node.stroke ?? '#000000'
+      node.fill = node.fill === undefined ? (node.stroke ?? '#000000') : node.fill
       if (node.type === 'formula') delete node.stroke
     }
     if (node.mathboardInkMode === 'auto') {
@@ -126,8 +127,8 @@ function updateNode(node, patch) {
   }
   // AUTO ink is source metadata, not a second theme engine.
   if (merged.mathboardInkMode === 'auto') {
-    if (merged.type === 'rect' && merged.stroke && merged.stroke !== 'transparent' && merged.stroke !== 'none') merged.stroke = '#000000'
-    if (merged.type !== 'rect' && merged.fill && merged.fill !== 'transparent' && merged.fill !== 'none') merged.fill = '#000000'
+    if (merged.type === 'rect' && hasPaint(merged.stroke)) merged.stroke = '#000000'
+    if (merged.type !== 'rect' && hasPaint(merged.fill)) merged.fill = '#000000'
   }
   return merged
 }

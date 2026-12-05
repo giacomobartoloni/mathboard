@@ -42,9 +42,25 @@ function findBoardRef(value) {
   return null
 }
 
-async function openQuadraticViewer(page) {
+async function setEmbeddedViewerHeight(page, height) {
+  const frame = page.locator('.host-viewer iframe')
+  if (height === null) {
+    await frame.evaluate(element => {
+      element.style.height = ''
+      element.style.minHeight = ''
+    })
+  } else {
+    await frame.evaluate((element, value) => {
+      element.style.height = `${value}px`
+      element.style.minHeight = '0'
+    }, height)
+  }
+}
+
+async function openQuadraticViewer(page, { embeddedHeight } = {}) {
   await page.goto('/mcp/dev-host.html')
   await expect(page.getByRole('status').filter({ hasText: 'Connected to local MCP' })).toBeVisible()
+  if (embeddedHeight !== undefined) await setEmbeddedViewerHeight(page, embeddedHeight)
   await page.getByRole('button', { name: 'Create quadratic board' }).click()
   const proxy = page.frameLocator('iframe[title="MathBoard MCP sandbox"]')
   const viewer = proxy.frameLocator('iframe[title="MathBoard board viewer"]')
@@ -86,6 +102,12 @@ async function countCanvasInk(canvas, hexColor) {
   }, rgb)
 }
 
+async function waitForViewerCanvasRender(canvas) {
+  await canvas.evaluate(element => new Promise(resolve => {
+    requestAnimationFrame(() => requestAnimationFrame(resolve))
+  }))
+}
+
 async function observeWorkingBoard(ref) {
   const client = new Client({ name: 'MathBoard presentation audit', version: '1.0.0' })
   try {
@@ -103,6 +125,75 @@ async function canvasFrameFingerprint(canvas) {
     for (const pixel of pixels) hash = Math.imul(hash ^ pixel, 16777619)
     return `${element.width}x${element.height}:${hash >>> 0}`
   })
+}
+
+async function measureViewerSurface(viewer) {
+  return viewer.getByRole('main').evaluate(root => {
+    const bounds = element => {
+      const rect = element.getBoundingClientRect()
+      return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
+        width: rect.width, height: rect.height }
+    }
+    const viewport = root.querySelector('.viewer__viewport')
+    const header = root.querySelector('.viewer__header')
+    const zoom = root.querySelector('.zoom-panel')
+    const footer = root.querySelector('.viewer__footer')
+    const canvas = viewport.querySelector('canvas')
+    const canvasBounds = bounds(canvas)
+    const image = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+    let left = canvas.width
+    let top = canvas.height
+    let right = -1
+    let bottom = -1
+    for (let y = 0; y < canvas.height; y++) {
+      for (let x = 0; x < canvas.width; x++) {
+        const index = (y * canvas.width + x) * 4
+        if (image[index + 3] < 240 || image[index] > 120 || image[index + 1] > 120 || image[index + 2] > 120) continue
+        left = Math.min(left, x)
+        top = Math.min(top, y)
+        right = Math.max(right, x)
+        bottom = Math.max(bottom, y)
+      }
+    }
+    const scaleX = canvasBounds.width / canvas.width
+    const scaleY = canvasBounds.height / canvas.height
+    const ink = right < left ? null : {
+      left: canvasBounds.left + left * scaleX,
+      top: canvasBounds.top + top * scaleY,
+      right: canvasBounds.left + (right + 1) * scaleX,
+      bottom: canvasBounds.top + (bottom + 1) * scaleY,
+    }
+    const rootBounds = bounds(root)
+    const viewportBounds = bounds(viewport)
+    const headerBounds = bounds(header)
+    const zoomBounds = bounds(zoom)
+    const footerBounds = bounds(footer)
+    const bottomOverlays = [zoomBounds, footerBounds]
+      .filter(overlay => overlay.width > 0 && overlay.height > 0)
+    return {
+      root: rootBounds,
+      viewport: viewportBounds,
+      header: headerBounds,
+      zoom: zoomBounds,
+      footer: footerBounds,
+      safeTop: Math.max(viewportBounds.top, headerBounds.bottom),
+      safeBottom: Math.min(viewportBounds.bottom, ...bottomOverlays.map(overlay => overlay.top)),
+      ink,
+    }
+  })
+}
+
+function expectInkClearOfViewerControls(surface) {
+  expect(surface.viewport.left).toBeCloseTo(surface.root.left, 0)
+  expect(surface.viewport.top).toBeCloseTo(surface.root.top, 0)
+  expect(surface.viewport.right).toBeCloseTo(surface.root.right, 0)
+  expect(surface.viewport.bottom).toBeCloseTo(surface.root.bottom, 0)
+  expect(surface.safeBottom).toBeGreaterThan(surface.safeTop)
+  expect(surface.ink).not.toBeNull()
+  expect(surface.ink.left).toBeGreaterThanOrEqual(surface.viewport.left - 4)
+  expect(surface.ink.right).toBeLessThanOrEqual(surface.viewport.right + 4)
+  expect(surface.ink.top).toBeGreaterThanOrEqual(surface.safeTop - 4)
+  expect(surface.ink.bottom).toBeLessThanOrEqual(surface.safeBottom + 4)
 }
 
 async function localBoardRecords(page) {
@@ -238,6 +329,7 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
     return {
       root: rect(root),
       canvas: rect(root.querySelector('.viewer__viewport')),
+      header: rect(root.querySelector('.viewer__header')),
       wordmark: rect(root.querySelector('.logo')),
       zoom: rect(root.querySelector('.zoom-panel')),
       actions: rect(root.querySelector('.viewer__actions')),
@@ -247,9 +339,18 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   expect(viewerLayout.canvas.top).toBe(viewerLayout.root.top)
   expect(viewerLayout.canvas.right).toBe(viewerLayout.root.right)
   expect(viewerLayout.canvas.bottom).toBe(viewerLayout.root.bottom)
-  expect(viewerLayout.wordmark.top - viewerLayout.canvas.top).toBeLessThan(80)
-  expect(viewerLayout.actions.top - viewerLayout.canvas.top).toBeLessThan(120)
-  expect(viewerLayout.zoom.bottom - viewerLayout.canvas.bottom).toBeGreaterThan(-90)
+  for (const overlay of [viewerLayout.wordmark, viewerLayout.actions]) {
+    expect(overlay.left).toBeGreaterThanOrEqual(viewerLayout.header.left)
+    expect(overlay.top).toBeGreaterThanOrEqual(viewerLayout.header.top)
+    expect(overlay.right).toBeLessThanOrEqual(viewerLayout.header.right)
+    expect(overlay.bottom).toBeLessThanOrEqual(viewerLayout.header.bottom)
+  }
+  for (const overlay of [viewerLayout.wordmark, viewerLayout.actions, viewerLayout.zoom]) {
+    expect(overlay.left).toBeGreaterThanOrEqual(viewerLayout.root.left)
+    expect(overlay.top).toBeGreaterThanOrEqual(viewerLayout.root.top)
+    expect(overlay.right).toBeLessThanOrEqual(viewerLayout.root.right)
+    expect(overlay.bottom).toBeLessThanOrEqual(viewerLayout.root.bottom)
+  }
   await expect(viewer.getByRole('img', { name: 'Quadratic equations rendered board' })).toBeVisible()
   await expect(refresh.locator('svg')).toHaveAttribute('data-icon', 'arrows-rotate')
   await expect(refresh.locator('svg')).toHaveAttribute('aria-hidden', 'true')
@@ -287,7 +388,8 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   expect(actionsBounds.x).toBeGreaterThan(wordmarkBounds.x + wordmarkBounds.width)
   expect(actionsBounds.width).toBeLessThan(320)
   expect(openBounds.width).toBeLessThan(220)
-  expect(zoomBounds.x).toBeCloseTo(rootBounds.x + 12, 0)
+  expect(zoomBounds.x).toBeGreaterThanOrEqual(rootBounds.x)
+  expect(zoomBounds.x + zoomBounds.width).toBeLessThanOrEqual(rootBounds.x + rootBounds.width)
   expect(zoomBounds.width).toBeLessThan(rootBounds.width * 0.8)
   await page.setViewportSize({ width: 1280, height: 900 })
 
@@ -367,6 +469,7 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   await resetZoom.click()
   await expect(resetZoom).toHaveText('100%')
   await viewer.getByRole('button', { name: 'Fit to board' }).click()
+  await waitForViewerCanvasRender(viewer.getByRole('img', { name: 'Quadratic equations rendered board' }))
   expect(viewerToolCalls).toHaveLength(callsBeforeViewControls)
 
   const viewerCanvas = viewer.getByRole('img', { name: 'Quadratic equations rendered board' })
@@ -442,6 +545,7 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   await page.getByLabel('Display mode').selectOption('fullscreen')
   await expect(viewer.locator('main')).toHaveClass(/viewer--chalkboard/)
   await expect(viewer.locator('main')).toHaveClass(/viewer--fullscreen/)
+  expect(await viewer.locator('main').evaluate(root => root.ownerDocument.fullscreenElement === root)).toBe(false)
   await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id || null)).toBe('viewer-shell')
   await page.evaluate(() => document.exitFullscreen())
   await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull()
@@ -704,7 +808,8 @@ test('a late publication result stays attached to its displayed board version', 
   expect(snapshot.objects.find(object => object.type === 'formula')?.latex).toBe('x^2=4')
 })
 
-test('a failed canvas render retains the last-good frame until retry', async ({ page }) => {
+test('a failed replacement and rollback retain data but block actions until successful retry', async ({ page }) => {
+  const viewerToolCalls = trackViewerCalls(page)
   const viewer = await openQuadraticViewer(page)
   const boardCanvas = viewer.getByRole('img', { name: 'Quadratic equations rendered board' })
   const frameA = await canvasFrameFingerprint(boardCanvas)
@@ -716,9 +821,11 @@ test('a failed canvas render retains the last-good frame until retry', async ({ 
     const realm = canvas.ownerDocument.defaultView
     const prototype = realm.CanvasRenderingContext2D.prototype
     const originalClearRect = prototype.clearRect
+    let failures = 0
     prototype.clearRect = function (...args) {
-      if (this.canvas === canvas) {
-        prototype.clearRect = originalClearRect
+      if (this.canvas === canvas && failures < 2) {
+        failures += 1
+        if (failures === 2) prototype.clearRect = originalClearRect
         throw new Error('injected_canvas_render_failure')
       }
       return Reflect.apply(originalClearRect, this, args)
@@ -726,14 +833,61 @@ test('a failed canvas render retains the last-good frame until retry', async ({ 
   })
 
   await viewer.getByRole('button', { name: 'Refresh' }).click()
-  await expect(viewer.getByRole('alert')).toContainText('last successfully rendered board is still displayed')
+  await expect(viewer.getByRole('alert')).toContainText('previous board data is retained, but its canvas could not be redrawn')
   await expect(viewer.getByText('Formula: x^2-4=0')).toHaveCount(1)
   await expect(viewer.getByText('Formula: x^2=4')).toHaveCount(0)
   expect(await canvasFrameFingerprint(boardCanvas)).toBe(frameA)
+  const openAction = viewer.getByRole('button', { name: 'Open in MathBoard' })
+  await expect(openAction).toBeDisabled()
+  await openAction.evaluate(button => button.click())
+  expect(viewerToolCalls.filter(call => call.name === 'mathboard_publish_share')).toHaveLength(0)
 
   await viewer.getByRole('button', { name: 'Refresh' }).click()
   await expect(viewer.getByText('Formula: x^2=4')).toHaveCount(1)
+  await expect(viewer.getByRole('button', { name: 'Open in MathBoard' })).toBeEnabled()
   expect(await canvasFrameFingerprint(boardCanvas)).not.toBe(frameA)
+})
+
+test('fit uses rendered overlay bounds in short, narrow, fullscreen, and variable-status layouts', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 300 })
+  const viewer = await openQuadraticViewer(page, { embeddedHeight: 300 })
+  const fit = viewer.getByRole('button', { name: 'Fit to board' })
+
+  const shortSurface = await measureViewerSurface(viewer)
+  expect(shortSurface.root.height).toBeCloseTo(300, 0)
+  await fit.click()
+  await waitForViewerCanvasRender(viewer.getByRole('img', { name: 'Quadratic equations rendered board' }))
+  expectInkClearOfViewerControls(await measureViewerSurface(viewer))
+
+  await page.setViewportSize({ width: 330, height: 480 })
+  await setEmbeddedViewerHeight(page, 480)
+  await expect(viewer.getByRole('img', { name: 'Quadratic equations rendered board' })).toBeVisible()
+  await fit.click()
+  await waitForViewerCanvasRender(viewer.getByRole('img', { name: 'Quadratic equations rendered board' }))
+  expectInkClearOfViewerControls(await measureViewerSurface(viewer))
+
+  await viewer.locator('.viewer__header').evaluate(header => {
+    const status = document.createElement('p')
+    status.className = 'viewer__status viewer__status--error'
+    status.setAttribute('role', 'alert')
+    status.textContent = 'The previous board remains available while a longer status message wraps over several lines in this narrow viewer.'
+    header.append(status)
+  })
+  await expect(viewer.getByRole('alert')).toBeVisible()
+  await fit.click()
+  await waitForViewerCanvasRender(viewer.getByRole('img', { name: 'Quadratic equations rendered board' }))
+  const statusSurface = await measureViewerSurface(viewer)
+  expect(statusSurface.header.height).toBeGreaterThan(100)
+  expectInkClearOfViewerControls(statusSurface)
+
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await setEmbeddedViewerHeight(page, null)
+  await viewer.getByRole('button', { name: 'Enter fullscreen' }).click()
+  await expect(viewer.locator('main')).toHaveClass(/viewer--fullscreen/)
+  await fit.click()
+  await waitForViewerCanvasRender(viewer.getByRole('img', { name: 'Quadratic equations rendered board' }))
+  expectInkClearOfViewerControls(await measureViewerSurface(viewer))
+  await viewer.getByRole('button', { name: 'Exit fullscreen' }).click()
 })
 
 test('host cancellation ends the initial load and Refresh recovers through the real MCP endpoint', async ({ page }) => {

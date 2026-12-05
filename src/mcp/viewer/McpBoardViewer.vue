@@ -17,7 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <div v-if="loading && !hasBoard" class="viewer__loading" role="status">Loading board…</div>
     </section>
 
-    <header class="viewer__header">
+    <header ref="header" class="viewer__header">
       <div class="viewer__identity">
         <MathBoardWordmark />
         <p v-if="status" class="viewer__status" :class="{ 'viewer__status--error': statusIsError }"
@@ -31,7 +31,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <font-awesome-icon aria-hidden="true" :icon="['fas', 'arrows-rotate']" />
         </button>
         <button type="button" class="viewer__primary" :aria-label="primaryActionLabel" :title="primaryActionLabel"
-          :disabled="!hasBoard || !boardRef || displayedBoardId !== boardRef.id || loading || publishing
+          :disabled="!canPublishDisplayedVersion() || publishing
             || (publicationUnknown && !publicationRecovery)"
           @click="openEditableCopy">
           <font-awesome-icon aria-hidden="true" :icon="['fas', 'arrow-up-right-from-square']" />
@@ -40,6 +40,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     </header>
 
     <ZoomPanel
+      ref="zoomPanel"
       :zoom-level="zoom"
       :board-theme="themeName"
       :show-history="false"
@@ -56,13 +57,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       @toggle-fullscreen="toggleFullscreen"
     />
 
-    <footer class="viewer__footer">
+    <footer ref="footer" class="viewer__footer">
       <span v-if="hasBoard" class="viewer__pan-hint">Drag the board to pan · Zoom controls change the view only</span>
     </footer>
   </main>
 </template>
 
 <script>
+import { markRaw } from 'vue'
 import { StaticCanvas } from 'fabric'
 import { BoardObjectPolicy } from '../../board/BoardObjectPolicy.js'
 import { materializeBoardDocument } from '../../board/persistence/materializeBoardDocument.js'
@@ -87,11 +89,12 @@ export default {
   data() {
     return {
       canvas: null,
-      objects: [],
+      objects: markRaw([]),
       document: null,
       boardRef: null,
       displayedVersion: '',
       displayedBoardId: '',
+      displayedFrameValid: false,
       title: '',
       accessibleSummary: '',
       zoom: 1,
@@ -100,6 +103,11 @@ export default {
       themeName: 'light',
       themeMode: 'automatic',
       displayMode: 'inline',
+      hostDisplayMode: 'inline',
+      nativeFullscreen: false,
+      viewerRequestedHostFullscreen: false,
+      pendingHostDisplayMode: '',
+      fullscreenGeneration: 0,
       fullscreenSupported: false,
       loading: false,
       publishing: false,
@@ -135,15 +143,17 @@ export default {
     },
   },
   mounted() {
-    this.formulaRenderer = new MathJaxSvgFormulaRenderer(new MathJaxRuntime())
-    this.canvas = new StaticCanvas(this.$refs.boardCanvas, {
+    this.formulaRenderer = markRaw(new MathJaxSvgFormulaRenderer(new MathJaxRuntime()))
+    this.canvas = markRaw(new StaticCanvas(this.$refs.boardCanvas, {
       selection: false,
       renderOnAddRemove: false,
       enableRetinaScaling: true,
       backgroundColor: createBoardGridPattern(BOARD_THEMES.light),
-    })
+    }))
     this.resizeObserver = new ResizeObserver(() => this.resizeCanvas())
     this.resizeObserver.observe(this.$refs.viewport)
+    this.nativeFullscreen = document.fullscreenElement === this.$el
+    document.addEventListener('fullscreenchange', this.onFullscreenChange)
     this.resizeCanvas()
     this.host.events.addEventListener('toolinput', this.onToolInput)
     this.host.events.addEventListener('toolresult', this.onToolResult)
@@ -159,7 +169,10 @@ export default {
       if (this.destroyed) return
       this.destroyed = true
       this.invalidateRender()
+      this.fullscreenGeneration += 1
+      this.pendingHostDisplayMode = ''
       this.resizeObserver?.disconnect()
+      if (typeof document !== 'undefined') document.removeEventListener('fullscreenchange', this.onFullscreenChange)
       this.host.events.removeEventListener('toolinput', this.onToolInput)
       this.host.events.removeEventListener('toolresult', this.onToolResult)
       this.host.events.removeEventListener('toolcancelled', this.onToolCancelled)
@@ -167,7 +180,8 @@ export default {
       this.host.events.removeEventListener('ready', this.onHostReady)
       const canvas = this.canvas
       this.canvas = null
-      this.objects = []
+      this.displayedFrameValid = false
+      this.objects = markRaw([])
       // A hidden iframe may never service a queued animation frame.
       canvas?.cancelRequestedRender()
       await canvas?.dispose()
@@ -179,6 +193,10 @@ export default {
     },
     publicationIsCurrent(generation) {
       return !this.destroyed && generation === this.capabilityGeneration
+    },
+    canPublishDisplayedVersion() {
+      return !this.destroyed && !this.loading && this.displayedFrameValid && Boolean(this.boardRef)
+        && Boolean(this.displayedVersion) && this.displayedBoardId === this.boardRef.id
     },
     onHostReady(event) {
       this.applyHostContext(event.detail || {})
@@ -193,11 +211,51 @@ export default {
       if (Array.isArray(context.availableDisplayModes)) {
         this.fullscreenSupported = context.availableDisplayModes.includes('fullscreen')
       }
-      if (['inline', 'fullscreen', 'pip'].includes(context.displayMode)) this.displayMode = context.displayMode
+      if (['inline', 'fullscreen', 'pip'].includes(context.displayMode)) {
+        if (context.displayMode !== this.hostDisplayMode) {
+          if (context.displayMode !== this.pendingHostDisplayMode) {
+            this.pendingHostDisplayMode = ''
+            this.viewerRequestedHostFullscreen = false
+            this.fullscreenGeneration += 1
+          }
+          this.hostDisplayMode = context.displayMode
+        }
+        this.displayMode = this.nativeFullscreen ? 'fullscreen' : this.hostDisplayMode
+      }
+    },
+    async onFullscreenChange() {
+      if (this.destroyed || typeof document === 'undefined') return
+      const wasNativeFullscreen = this.nativeFullscreen
+      this.nativeFullscreen = document.fullscreenElement === this.$el
+      if (this.nativeFullscreen) {
+        this.displayMode = 'fullscreen'
+        return
+      }
+      const viewerFullscreenPending = this.pendingHostDisplayMode === 'fullscreen'
+      const viewerFullscreenActive = this.viewerRequestedHostFullscreen && this.hostDisplayMode === 'fullscreen'
+      if (wasNativeFullscreen && (viewerFullscreenPending || viewerFullscreenActive)
+        && typeof this.host.requestDisplayMode === 'function') {
+        const generation = ++this.fullscreenGeneration
+        this.pendingHostDisplayMode = 'inline'
+        this.viewerRequestedHostFullscreen = false
+        this.displayMode = 'inline'
+        try {
+          const result = await this.host.requestDisplayMode('inline')
+          if (this.destroyed || generation !== this.fullscreenGeneration) return
+          this.pendingHostDisplayMode = ''
+          if (['inline', 'fullscreen', 'pip'].includes(result?.mode)) this.hostDisplayMode = result.mode
+        } catch {
+          if (this.destroyed || generation !== this.fullscreenGeneration) return
+          this.pendingHostDisplayMode = ''
+        }
+      }
+      this.displayMode = this.nativeFullscreen ? 'fullscreen' : this.hostDisplayMode
     },
     async toggleFullscreen() {
       if (!this.fullscreenSupported || typeof this.host.requestDisplayMode !== 'function') return
       const mode = this.displayMode === 'fullscreen' ? 'inline' : 'fullscreen'
+      const generation = ++this.fullscreenGeneration
+      this.pendingHostDisplayMode = mode
       try {
         if (mode === 'fullscreen' && document.fullscreenEnabled && this.$el?.requestFullscreen) {
           try {
@@ -205,22 +263,38 @@ export default {
           } catch {
             // The host may support its own fullscreen presentation without granting iframe fullscreen.
           }
-        } else if (mode === 'inline' && document.fullscreenElement) {
+        } else if (mode === 'inline' && document.fullscreenElement === this.$el) {
           try {
             await document.exitFullscreen()
           } catch {
             // Ask the host to leave fullscreen if the browser API cannot do it here.
           }
         }
+        if (this.destroyed || generation !== this.fullscreenGeneration) return
+        this.nativeFullscreen = document.fullscreenElement === this.$el
+        this.viewerRequestedHostFullscreen = mode === 'fullscreen' && this.nativeFullscreen
         const result = await this.host.requestDisplayMode(mode)
+        if (this.destroyed || generation !== this.fullscreenGeneration) return
         const hostMode = ['inline', 'fullscreen', 'pip'].includes(result?.mode) ? result.mode : null
-        const actualMode = document.fullscreenElement === this.$el ? 'fullscreen' : hostMode
-        if (!this.destroyed && actualMode) {
-          this.applyHostContext({ displayMode: actualMode })
-          if (actualMode !== mode) this.setStatus('The host kept the viewer inline. Check its fullscreen support.', true)
+        this.pendingHostDisplayMode = ''
+        if (hostMode) {
+          this.hostDisplayMode = hostMode
+          this.viewerRequestedHostFullscreen = mode === 'fullscreen' && hostMode === 'fullscreen'
+          this.displayMode = this.nativeFullscreen ? 'fullscreen' : hostMode
+          if (hostMode !== mode) {
+            this.setStatus(this.nativeFullscreen
+              ? 'The browser is fullscreen, but the host did not change its display mode.'
+              : 'The host did not switch to the requested display mode.', true)
+          }
+        } else {
+          this.displayMode = this.nativeFullscreen ? 'fullscreen' : this.hostDisplayMode
         }
       } catch {
-        if (!this.destroyed) this.setStatus('The browser or host could not change the viewer display mode. Try again.', true)
+        if (this.destroyed || generation !== this.fullscreenGeneration) return
+        this.pendingHostDisplayMode = ''
+        this.viewerRequestedHostFullscreen = false
+        this.displayMode = this.nativeFullscreen ? 'fullscreen' : this.hostDisplayMode
+        this.setStatus('The browser or host could not change the viewer display mode. Try again.', true)
       }
     },
     onToolInput(event) {
@@ -267,11 +341,18 @@ export default {
       if (this.destroyed) return
       this.invalidateRender()
       this.loading = false
-      this.setStatus('The host cancelled loading this board. The last displayed version is unchanged.', true)
+      this.setStatus(this.hasBoard
+        ? `The host cancelled loading this board. ${this.retainedFrameMessage()}`
+        : 'The host cancelled loading this board. No board is currently displayed.', true)
     },
     setStatus(message, isError = false) {
       this.status = message
       this.statusIsError = isError
+    },
+    retainedFrameMessage() {
+      return this.displayedFrameValid
+        ? 'The last successfully rendered board is still displayed.'
+        : 'Previous board data is retained, but a valid canvas frame is unavailable. Refresh to try again.'
     },
     async renderDocument(rawDocument, version) {
       if (this.destroyed) return
@@ -314,6 +395,7 @@ export default {
           accessibleSummary: this.accessibleSummary,
           displayedVersion: this.displayedVersion,
           displayedBoardId: this.displayedBoardId,
+          displayedFrameValid: this.displayedFrameValid,
           pendingShareUrl: this.pendingShareUrl,
           pendingShareVersion: this.pendingShareVersion,
           zoom: this.zoom,
@@ -323,15 +405,17 @@ export default {
           backgroundColor: this.canvas.backgroundColor,
         }
         swapped = true
+        this.displayedFrameValid = false
         this.canvas.remove(...previousState.objects)
         this.canvas.add(...prepared.objects)
-        this.objects = prepared.objects
+        this.objects = markRaw(prepared.objects)
         this.applyThemeToObjects()
         this.resizeCanvas()
         this.fitToBoard()
         this.canvas.renderAll()
 
         this.document = prepared.document
+        this.displayedFrameValid = true
         if (previousState.displayedVersion !== version && previousState.pendingShareVersion !== version) {
           this.pendingShareUrl = ''
           this.pendingShareVersion = ''
@@ -362,6 +446,7 @@ export default {
           this.accessibleSummary = previousState.accessibleSummary
           this.displayedVersion = previousState.displayedVersion
           this.displayedBoardId = previousState.displayedBoardId
+          this.displayedFrameValid = previousState.displayedFrameValid
           this.pendingShareUrl = previousState.pendingShareUrl
           this.pendingShareVersion = previousState.pendingShareVersion
           this.zoom = previousState.zoom
@@ -376,6 +461,7 @@ export default {
           } catch {
             rollbackFailed = true
           }
+          if (rollbackFailed) this.displayedFrameValid = false
           this.disposeObjects(prepared.objects)
         } else if (prepared) {
           this.disposeObjects(prepared.objects)
@@ -387,7 +473,7 @@ export default {
         this.setStatus(this.hasBoard
           ? rollbackFailed
             ? `Refresh failed. The previous board data is retained, but its canvas could not be redrawn. Try refreshing again.${category}`
-            : `Refresh failed. The last successfully rendered board is still displayed.${category}`
+            : `Refresh failed. ${this.retainedFrameMessage()}${category}`
           : `This board could not be rendered. Check its formulas and plots, then refresh.${category}`, true)
       } finally {
         if (this.renderAbortController === controller) this.renderAbortController = null
@@ -444,29 +530,49 @@ export default {
     fitToBoard() {
       if (!this.canvas) return
       const bounds = this.objectBounds()
-      const compact = this.canvas.getWidth() <= 720
-      const safeArea = compact
-        ? { left: 16, top: 172, right: 16, bottom: 132 }
-        : { left: 0, top: 88, right: 0, bottom: 76 }
-      const availableWidth = this.canvas.getWidth() - safeArea.left - safeArea.right
-      const availableHeight = this.canvas.getHeight() - safeArea.top - safeArea.bottom
+      const width = this.canvas.getWidth()
+      const height = this.canvas.getHeight()
+      const viewport = this.$refs.viewport?.getBoundingClientRect()
+      const scaleY = viewport?.height ? height / viewport.height : 1
+      const measureOverlay = element => {
+        if (!viewport || !element?.getBoundingClientRect) return null
+        const rect = element.getBoundingClientRect()
+        const left = Math.max(viewport.left, rect.left)
+        const top = Math.max(viewport.top, rect.top)
+        const right = Math.min(viewport.right, rect.right)
+        const bottom = Math.min(viewport.bottom, rect.bottom)
+        return rect.width > 0 && rect.height > 0 && right > left && bottom > top
+          ? { left, top, right, bottom }
+          : null
+      }
+      const header = measureOverlay(this.$refs.header)
+      const zoomPanel = measureOverlay(this.$refs.zoomPanel?.$el)
+      const footer = measureOverlay(this.$refs.footer)
+      const safeTop = header ? Math.min(height, Math.max(0, (header.bottom - viewport.top) * scaleY)) : 0
+      const bottomOverlayTop = Math.min(
+        zoomPanel ? (zoomPanel.top - viewport.top) * scaleY : height,
+        footer ? (footer.top - viewport.top) * scaleY : height,
+      )
+      const safeBottom = Math.max(0, Math.min(height, bottomOverlayTop))
+      const availableWidth = width
+      const availableHeight = Math.max(1, safeBottom - safeTop)
       if (!bounds) {
         this.zoom = 1
         this.translateX = 0
         this.translateY = 0
       } else {
-        this.zoom = Math.max(0.1, Math.min(3,
+        this.zoom = Math.min(3,
           availableWidth / bounds.width,
-          availableHeight / bounds.height))
-        this.translateX = safeArea.left + (availableWidth - bounds.width * this.zoom) / 2 - bounds.left * this.zoom
-        this.translateY = safeArea.top + (availableHeight - bounds.height * this.zoom) / 2 - bounds.top * this.zoom
+          availableHeight / bounds.height)
+        this.translateX = (availableWidth - bounds.width * this.zoom) / 2 - bounds.left * this.zoom
+        this.translateY = safeTop + (availableHeight - bounds.height * this.zoom) / 2 - bounds.top * this.zoom
       }
       this.applyTransform()
     },
     zoomBy(factor) {
       if (!this.canvas) return
       const previous = this.zoom
-      const next = Math.max(0.1, Math.min(4, previous * factor))
+      const next = Math.max(Number.EPSILON, Math.min(4, previous * factor))
       const centerX = this.canvas.getWidth() / 2
       const centerY = this.canvas.getHeight() / 2
       const worldX = (centerX - (this.translateX || 0)) / previous
@@ -540,7 +646,7 @@ export default {
           this.loading = false
           const error = result.structuredContent?.error?.code
           if (error === 'board_expired') this.setStatus('This working board has expired.', true)
-          else this.setStatus('Refresh failed. The last successfully rendered board is still displayed.', true)
+          else this.setStatus(`Refresh failed. ${this.retainedFrameMessage()}`, true)
           return
         }
         const value = result.structuredContent
@@ -550,13 +656,12 @@ export default {
         if (!requestIsCurrent()) return
         this.loading = false
         this.setStatus(this.hasBoard
-          ? 'Refresh failed. The last successfully rendered board is still displayed.'
+          ? `Refresh failed. ${this.retainedFrameMessage()}`
           : 'The board could not be refreshed.', true)
       }
     },
     async openEditableCopy() {
-      if (this.destroyed || this.loading || this.publishing || !this.boardRef || !this.displayedVersion
-        || this.displayedBoardId !== this.boardRef.id) return
+      if (!this.canPublishDisplayedVersion() || this.publishing) return
       if (this.publicationUnknown && !this.publicationRecovery) return
       const generation = this.capabilityGeneration
       this.publishing = true
@@ -573,6 +678,7 @@ export default {
       }
     },
     async publishDisplayedVersion(generation) {
+      if (!this.canPublishDisplayedVersion() || !this.publicationIsCurrent(generation)) return
       const requestRef = { id: this.boardRef.id, key: this.boardRef.key }
       const requestedVersion = this.displayedVersion
       this.setStatus('Publishing the displayed committed version…')
@@ -670,7 +776,7 @@ export default {
       }
     },
     async openPublishedShare(version, generation) {
-      const canOpen = () => this.publicationIsCurrent(generation) && !this.loading
+      const canOpen = () => this.publicationIsCurrent(generation) && this.canPublishDisplayedVersion()
         && this.displayedVersion === version && this.pendingShareVersion === version
         && Boolean(this.pendingShareUrl)
       if (!canOpen()) return

@@ -67,6 +67,40 @@ function makeViewer() {
   return viewer
 }
 
+function setMeasuredLayout(viewer, { width, height, headerBottom, zoomTop, footerTop }) {
+  const bounds = (top, bottom) => ({ left: 0, top, right: width, bottom, width, height: bottom - top })
+  viewer.canvas.getWidth = () => width
+  viewer.canvas.getHeight = () => height
+  viewer.canvas.requestRenderAll = () => {}
+  viewer.$refs = {
+    viewport: { getBoundingClientRect: () => bounds(0, height) },
+    header: { getBoundingClientRect: () => bounds(0, headerBottom) },
+    zoomPanel: { $el: { getBoundingClientRect: () => bounds(zoomTop, height) } },
+    footer: { getBoundingClientRect: () => bounds(footerTop, height) },
+  }
+  return { left: 0, top: headerBottom, right: width, bottom: Math.min(zoomTop, footerTop) }
+}
+
+function assertFittedObjectsInside(viewer, safeArea) {
+  const bounds = viewer.objectBounds()
+  const [scale, , , , translateX, translateY] = viewer.canvas.viewportTransform
+  const fitted = {
+    left: bounds.left * scale + translateX,
+    top: bounds.top * scale + translateY,
+    right: (bounds.left + bounds.width) * scale + translateX,
+    bottom: (bounds.top + bounds.height) * scale + translateY,
+  }
+  const expectedZoom = Math.min(3,
+    (safeArea.right - safeArea.left) / bounds.width,
+    (safeArea.bottom - safeArea.top) / bounds.height)
+  assert.ok(scale > 0, 'fit should keep a positive zoom')
+  assert.ok(Math.abs(scale - expectedZoom) < 0.001, `zoom ${scale} should use the measured clear area (${expectedZoom})`)
+  assert.ok(fitted.left >= safeArea.left - 1, `left ${fitted.left} should clear ${safeArea.left}`)
+  assert.ok(fitted.top >= safeArea.top - 1, `top ${fitted.top} should clear ${safeArea.top}`)
+  assert.ok(fitted.right <= safeArea.right + 1, `right ${fitted.right} should clear ${safeArea.right}`)
+  assert.ok(fitted.bottom <= safeArea.bottom + 1, `bottom ${fitted.bottom} should clear ${safeArea.bottom}`)
+}
+
 function withGridDocument(callback) {
   const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
   const patternCanvases = []
@@ -188,28 +222,55 @@ test('fullscreen support follows available display modes from the host', () => {
   assert.equal(viewer.fullscreenSupported, false)
 })
 
-test('fit keeps board content inside the clear area beneath viewer overlays', () => {
-  const viewer = makeViewer()
-  viewer.canvas.getWidth = () => 1280
-  viewer.canvas.getHeight = () => 800
-  viewer.canvas.requestRenderAll = () => {}
-  viewer.objects = [{ getBoundingRect: () => ({ left: 0, top: 0, width: 400, height: 500 }) }]
+test('fit measures visible overlays in short, narrow, wide, and fullscreen layouts', () => {
+  const layouts = [
+    { name: 'short embedded', width: 390, height: 300, headerBottom: 126, zoomTop: 244, footerTop: 218 },
+    { name: 'short embedded with a tall board', width: 390, height: 300, headerBottom: 126, zoomTop: 244, footerTop: 218,
+      objectBounds: { left: 0, top: 0, width: 200, height: 2000 } },
+    { name: 'short embedded with the largest accepted board dimension', width: 390, height: 300,
+      headerBottom: 126, zoomTop: 244, footerTop: 218, objectBounds: { left: 0, top: 0, width: 200, height: 100000 } },
+    { name: 'short embedded with unusually tall measured text', width: 390, height: 300,
+      headerBottom: 126, zoomTop: 244, footerTop: 218,
+      objectBounds: { left: 0, top: 0, width: 200, height: 262273001 } },
+    { name: 'narrow stacked header', width: 340, height: 450, headerBottom: 176, zoomTop: 394, footerTop: 360 },
+    { name: 'wide', width: 1280, height: 800, headerBottom: 88, zoomTop: 744, footerTop: 720 },
+    { name: 'fullscreen', width: 1440, height: 900, headerBottom: 100, zoomTop: 844, footerTop: 820 },
+    { name: 'tall status message', width: 390, height: 500, headerBottom: 200, zoomTop: 444, footerTop: 410 },
+  ]
 
-  component.methods.fitToBoard.call(viewer)
+  for (const layout of layouts) {
+    const viewer = makeViewer()
+    const objectBounds = layout.objectBounds || { left: -20, top: 12, width: 400, height: 500 }
+    viewer.objects = [{ getBoundingRect: () => objectBounds }]
+    const safeArea = setMeasuredLayout(viewer, layout)
 
-  assert.deepEqual(viewer.canvas.viewportTransform, [1.272, 0, 0, 1.272, 385.6, 88])
+    component.methods.fitToBoard.call(viewer)
+
+    assert.ok(safeArea.bottom > safeArea.top, `${layout.name} should have a positive clear area`)
+    assertFittedObjectsInside(viewer, safeArea)
+  }
 })
 
-test('compact fit keeps board content clear of the stacked header and viewing controls', () => {
+test('status changes do not reset the view and a new fit uses the resized header bounds', () => {
   const viewer = makeViewer()
-  viewer.canvas.getWidth = () => 320
-  viewer.canvas.getHeight = () => 740
-  viewer.canvas.requestRenderAll = () => {}
   viewer.objects = [{ getBoundingRect: () => ({ left: 0, top: 0, width: 400, height: 500 }) }]
-
+  const layout = { width: 390, height: 500, headerBottom: 126, zoomTop: 444, footerTop: 410 }
+  const safeArea = setMeasuredLayout(viewer, layout)
   component.methods.fitToBoard.call(viewer)
+  viewer.zoom = 1.7
+  viewer.translateX = -34
+  viewer.translateY = 62
+  viewer.canvas.viewportTransform = [1.7, 0, 0, 1.7, -34, 62]
+  const transform = [...viewer.canvas.viewportTransform]
 
-  assert.deepEqual(viewer.canvas.viewportTransform, [0.72, 0, 0, 0.72, 16, 210])
+  viewer.setStatus('A longer status message that wraps across multiple lines.', true)
+  assert.deepEqual(viewer.canvas.viewportTransform, transform)
+
+  layout.headerBottom = 190
+  const resizedSafeArea = setMeasuredLayout(viewer, layout)
+  component.methods.fitToBoard.call(viewer)
+  assert.ok(resizedSafeArea.top > safeArea.top)
+  assertFittedObjectsInside(viewer, resizedSafeArea)
 })
 
 test('viewer follows host theme until a local theme cycle pins the three-theme order', () => {
@@ -278,6 +339,244 @@ function deferred() {
   })
   return { promise, resolve, reject }
 }
+
+async function withFullscreenDocument(fakeDocument, callback) {
+  const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  globalThis.document = fakeDocument
+  try {
+    await callback()
+  } finally {
+    if (originalDocument) Object.defineProperty(globalThis, 'document', originalDocument)
+    else delete globalThis.document
+  }
+}
+
+test('failed replacement and failed rollback block publication and links until a successful render', async () => {
+  const viewer = makeViewer()
+  const calls = []
+  const links = []
+  const previousDocument = boardDocument('Revision one')
+  const replacementDocument = boardDocument('Revision two')
+  const previousObjects = [{ id: 'last-good-frame' }]
+  viewer.document = previousDocument
+  viewer.objects = previousObjects
+  viewer.hasBoard = true
+  viewer.canvas.add(...previousObjects)
+  viewer.displayedVersion = 'R1'
+  viewer.displayedBoardId = viewer.boardRef.id
+  viewer.displayedFrameValid = true
+  viewer.pendingShareUrl = 'https://mathboard.test/#cached'
+  viewer.pendingShareVersion = 'R1'
+  viewer.host = {
+    events: new EventTarget(),
+    app: {
+      async callServerTool(request) {
+        calls.push(request)
+        return { structuredContent: { shareUrl: 'https://mathboard.test/#recovered' } }
+      },
+      async openLink(request) { links.push(request) },
+    },
+  }
+  let renderCount = 0
+  viewer.canvas.renderAll = () => {
+    renderCount += 1
+    if (renderCount <= 2) throw new Error('injected_render_failure')
+  }
+
+  await component.methods.renderDocument.call(viewer, replacementDocument, 'R2')
+
+  assert.equal(viewer.document.title, 'Revision one')
+  assert.equal(viewer.displayedVersion, 'R1')
+  assert.equal(component.methods.canPublishDisplayedVersion.call(viewer), false)
+  await component.methods.openEditableCopy.call(viewer)
+  await component.methods.openPublishedShare.call(viewer, 'R1', viewer.capabilityGeneration)
+  assert.deepEqual(calls, [])
+  assert.deepEqual(links, [])
+
+  viewer.preflightRender = async () => { throw new Error('injected_preflight_failure') }
+  await component.methods.renderDocument.call(viewer, boardDocument('Retry after failure'), 'R3')
+  assert.match(viewer.status, /valid canvas frame is unavailable/)
+  assert.doesNotMatch(viewer.status, /still displayed/)
+
+  viewer.preflightRender = async () => {}
+  await component.methods.renderDocument.call(viewer, replacementDocument, 'R2')
+  assert.equal(component.methods.canPublishDisplayedVersion.call(viewer), true)
+  assert.equal(viewer.displayedVersion, 'R2')
+  await component.methods.openEditableCopy.call(viewer)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].name, 'mathboard_publish_share')
+  assert.equal(links.length, 1)
+})
+
+test('native fullscreen remains active when the host rejects and follows external host changes', async () => {
+  const viewer = makeViewer()
+  const root = { requestFullscreen: async () => { fakeDocument.fullscreenElement = root } }
+  const fakeDocument = {
+    fullscreenEnabled: true,
+    fullscreenElement: null,
+    async exitFullscreen() { this.fullscreenElement = null },
+    removeEventListener() {},
+  }
+  viewer.$el = root
+  viewer.fullscreenSupported = true
+  viewer.host = { requestDisplayMode: async () => { throw new Error('host_rejected') } }
+
+  await withFullscreenDocument(fakeDocument, async () => {
+    await component.methods.toggleFullscreen.call(viewer)
+    assert.equal(viewer.displayMode, 'fullscreen')
+    assert.equal(viewer.nativeFullscreen, true)
+
+    fakeDocument.fullscreenElement = null
+    await component.methods.onFullscreenChange.call(viewer)
+    assert.equal(viewer.displayMode, 'inline')
+    assert.equal(viewer.nativeFullscreen, false)
+
+    component.methods.applyHostContext.call(viewer, { displayMode: 'fullscreen' })
+    assert.equal(viewer.displayMode, 'fullscreen')
+    assert.equal(viewer.nativeFullscreen, false)
+    component.methods.applyHostContext.call(viewer, { displayMode: 'inline' })
+    assert.equal(viewer.displayMode, 'inline')
+  })
+})
+
+test('host fullscreen works when browser fullscreen permission is unavailable', async () => {
+  const viewer = makeViewer()
+  const calls = []
+  const root = { requestFullscreen: async () => assert.fail('native fullscreen must not be requested') }
+  viewer.$el = root
+  viewer.fullscreenSupported = true
+  viewer.host = { requestDisplayMode: async mode => {
+    calls.push(mode)
+    return { mode }
+  } }
+
+  await withFullscreenDocument({ fullscreenEnabled: false, fullscreenElement: null }, async () => {
+    await component.methods.toggleFullscreen.call(viewer)
+  })
+
+  assert.deepEqual(calls, ['fullscreen'])
+  assert.equal(viewer.displayMode, 'fullscreen')
+  assert.equal(viewer.nativeFullscreen, false)
+})
+
+test('host rejection of an inline request does not report that fullscreen stayed inline', async () => {
+  const viewer = makeViewer()
+  const calls = []
+  viewer.fullscreenSupported = true
+  viewer.hostDisplayMode = 'fullscreen'
+  viewer.displayMode = 'fullscreen'
+  viewer.host = { requestDisplayMode: async mode => {
+    calls.push(mode)
+    return { mode: 'fullscreen' }
+  } }
+
+  await withFullscreenDocument({ fullscreenEnabled: false, fullscreenElement: null }, async () => {
+    await component.methods.toggleFullscreen.call(viewer)
+  })
+
+  assert.deepEqual(calls, ['inline'])
+  assert.equal(viewer.displayMode, 'fullscreen')
+  assert.match(viewer.status, /requested display mode/)
+  assert.doesNotMatch(viewer.status, /kept the viewer inline/)
+})
+
+test('zoom controls continue smoothly from a small fit scale', () => {
+  const viewer = makeViewer()
+  viewer.canvas.getWidth = () => 390
+  viewer.canvas.getHeight = () => 300
+  viewer.canvas.requestRenderAll = () => {}
+  viewer.zoom = 0.00000038
+
+  component.methods.zoomBy.call(viewer, 1 / 1.2)
+  const zoomedOut = viewer.zoom
+  component.methods.zoomBy.call(viewer, 1.2)
+
+  assert.ok(zoomedOut < 0.00000038)
+  assert.ok(viewer.zoom > zoomedOut)
+})
+
+test('external native fullscreen exit asks the host to leave a viewer-synchronized fullscreen mode', async () => {
+  const viewer = makeViewer()
+  const modes = []
+  viewer.$el = {}
+  viewer.nativeFullscreen = true
+  viewer.hostDisplayMode = 'fullscreen'
+  viewer.viewerRequestedHostFullscreen = true
+  viewer.host = { requestDisplayMode: async mode => {
+    modes.push(mode)
+    return { mode }
+  } }
+
+  await withFullscreenDocument({ fullscreenElement: null }, async () => {
+    await component.methods.onFullscreenChange.call(viewer)
+  })
+
+  assert.deepEqual(modes, ['inline'])
+  assert.equal(viewer.displayMode, 'inline')
+  assert.equal(viewer.hostDisplayMode, 'inline')
+})
+
+test('external exit before the host fullscreen acknowledgement sends a newer inline request', async () => {
+  const viewer = makeViewer()
+  const acknowledgement = deferred()
+  const modes = []
+  const fakeDocument = {
+    fullscreenEnabled: true,
+    fullscreenElement: null,
+  }
+  const root = { requestFullscreen: async () => { fakeDocument.fullscreenElement = root } }
+  viewer.$el = root
+  viewer.fullscreenSupported = true
+  viewer.host = { requestDisplayMode: mode => {
+    modes.push(mode)
+    return mode === 'fullscreen' ? acknowledgement.promise : Promise.resolve({ mode })
+  } }
+
+  await withFullscreenDocument(fakeDocument, async () => {
+    const request = component.methods.toggleFullscreen.call(viewer)
+    await Promise.resolve()
+    assert.deepEqual(modes, ['fullscreen'])
+
+    fakeDocument.fullscreenElement = null
+    await component.methods.onFullscreenChange.call(viewer)
+    acknowledgement.resolve({ mode: 'fullscreen' })
+    await request
+  })
+
+  assert.deepEqual(modes, ['fullscreen', 'inline'])
+  assert.equal(viewer.nativeFullscreen, false)
+  assert.equal(viewer.hostDisplayMode, 'inline')
+  assert.equal(viewer.displayMode, 'inline')
+})
+
+test('teardown during a native fullscreen request prevents a later host request', async () => {
+  const viewer = makeViewer()
+  const nativeRequest = deferred()
+  const hostCalls = []
+  const root = { requestFullscreen: () => nativeRequest.promise }
+  viewer.$el = root
+  viewer.fullscreenSupported = true
+  viewer.host = {
+    events: new EventTarget(),
+    requestDisplayMode: async mode => { hostCalls.push(mode); return { mode } },
+  }
+  viewer.canvas.cancelRequestedRender = () => {}
+  viewer.canvas.dispose = async () => {}
+
+  await withFullscreenDocument({
+    fullscreenEnabled: true,
+    fullscreenElement: null,
+    removeEventListener() {},
+  }, async () => {
+    const pending = component.methods.toggleFullscreen.call(viewer)
+    await component.methods.dispose.call(viewer)
+    nativeRequest.resolve()
+    await pending
+  })
+
+  assert.deepEqual(hostCalls, [])
+  assert.equal(viewer.destroyed, true)
+})
 
 for (const state of ['newer render', 'component destruction']) {
   test(`preflight rejection disposes materialized objects after ${state}`, async () => {
@@ -387,6 +686,7 @@ function publicationViewer() {
   const viewer = makeViewer()
   viewer.displayedBoardId = viewer.boardRef.id
   viewer.displayedVersion = 'R1'
+  viewer.displayedFrameValid = true
   viewer.host = { events: new EventTarget(), app: {} }
   viewer.canvas.cancelRequestedRender = () => {}
   viewer.canvas.dispose = async () => {}

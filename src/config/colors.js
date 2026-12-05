@@ -49,17 +49,15 @@ export function syncObjectAutoInk(object, config, {
     return
   }
 
-  const painted = value => value !== null && value !== undefined && value !== ''
-    && !['none', 'transparent'].includes(String(value).trim().toLowerCase())
   const extended = extendedShapeInkPatch(object, config.defaultInk)
   if (extended) {
     object.set(extended)
   } else if (isInkType(object, STROKE_INK_TYPES)) {
     const patch = {}
-    if (painted(object.stroke)) patch.stroke = config.defaultInk
-    if (isInkType(object, ['circle', 'Circle']) && painted(object.fill)) patch.fill = config.defaultInk
+    if (hasPaint(object.stroke)) patch.stroke = config.defaultInk
+    if (isInkType(object, ['circle', 'Circle']) && hasPaint(object.fill)) patch.fill = config.defaultInk
     object.set(patch)
-  } else if (isInkType(object, FILL_INK_TYPES) && painted(object.fill)) {
+  } else if (isInkType(object, FILL_INK_TYPES) && hasPaint(object.fill)) {
     object.set('fill', config.defaultInk)
   }
 }

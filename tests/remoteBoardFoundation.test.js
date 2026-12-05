@@ -11,6 +11,10 @@ import {
   BOARD_DOCUMENT_ERROR_CODES, createEmptyBoardDocument,
 } from '../src/board/persistence/schema.js'
 import { materializeBoardDocument } from '../src/board/persistence/materializeBoardDocument.js'
+import { normalizeExplicitPaint } from '../src/board/objects/normalizeExplicitPaint.js'
+import { hasPaint } from '../src/board/objects/shapeInk.js'
+import { syncObjectAutoInk } from '../src/config/colors.js'
+import { BOARD_THEMES } from '../src/config/themes.js'
 import { executeDocumentCommand } from '../src/board/agent/document-commands.js'
 import { decryptSharedBoard, encryptSharedBoard, encryptWorkingBoard } from '../src/share/boardShareCrypto.js'
 import {
@@ -125,6 +129,61 @@ test('document commands preserve identity, z-order, format and atomic batch sema
   assert.throws(() => executeDocumentCommand(source, create({ type: 'group', objects: [] })))
   assert.throws(() => executeDocumentCommand(source, create({ ...rect, left: 1e308 })))
   assert.throws(() => executeDocumentCommand(source, command('measure')), { code: 'unsupported_board_method' })
+})
+
+test('FIXED text creation preserves explicit null fill while omitted paint keeps the black default', async () => {
+  const source = createEmptyBoardDocument('Explicit no-paint')
+  const spec = { type: 'text', text: 'No fill', fill: null, mathboardInkMode: 'fixed' }
+  const remote = executeDocumentCommand(source, create(spec))
+  const nativeSpec = normalizeExplicitPaint(structuredClone(spec))
+  const omitted = executeDocumentCommand(source, create({ type: 'text', text: 'Default fill' }))
+  const automaticNull = executeDocumentCommand(source, create({ type: 'text', text: 'Automatic ink', fill: null }))
+  const noPaintShape = executeDocumentCommand(source, create({
+    type: 'rect', width: 80, height: 40, fill: null, stroke: null, mathboardInkMode: 'fixed',
+  }))
+  const { objects: materializedShapes } = await materializeBoardDocument(noPaintShape.document, { buildFormula: async () => null })
+
+  assert.equal(remote.result.fill, null)
+  assert.equal(nativeSpec.fill, null, 'the local create normalization preserves explicit null')
+  assert.equal(omitted.result.fill, '#000000')
+  assert.equal(automaticNull.result.fill, '#000000', 'AUTO text creation keeps the native default-ink contract')
+  assert.equal(materializedShapes[0].fill, null)
+  assert.equal(materializedShapes[0].stroke, null)
+})
+
+test('AUTO updates retain case-insensitive none and transparent paint through materialization', async () => {
+  const cases = [
+    { type: 'text', text: 'No fill', fill: '#123456', patchKey: 'fill', sentinel: ' TRANSPARENT ' },
+    { type: 'rect', width: 80, height: 40, stroke: '#123456', patchKey: 'stroke', sentinel: ' NONE ' },
+  ]
+
+  for (const { type, patchKey, sentinel, ...specFields } of cases) {
+    const source = createEmptyBoardDocument(`AUTO ${type}`)
+    const created = executeDocumentCommand(source, create({
+      type, ...specFields, mathboardInkMode: 'auto',
+    }))
+    const updated = executeDocumentCommand(created.document, update(created.result.id, {
+      [patchKey]: sentinel,
+      mathboardInkMode: 'auto',
+    }))
+    assert.equal(updated.result[patchKey], sentinel)
+    if (type === 'rect') {
+      const { objects } = await materializeBoardDocument(updated.document, { buildFormula: async () => null })
+      const object = objects[0]
+      syncObjectAutoInk(object, BOARD_THEMES.dark)
+      assert.equal(object[patchKey], sentinel)
+    } else {
+      const object = {
+        type: 'IText', fill: sentinel, mathboardInkMode: 'auto',
+        set(key, value) { if (typeof key === 'string') this[key] = value; else Object.assign(this, key) },
+      }
+      syncObjectAutoInk(object, BOARD_THEMES.dark)
+      assert.equal(object[patchKey], sentinel)
+    }
+  }
+
+  assert.equal(hasPaint(' Transparent '), false)
+  assert.equal(hasPaint(' NONE '), false)
 })
 
 test('plot updates with equivalent frame keys are no-ops', () => {
