@@ -22,6 +22,10 @@ npm run preview      # serve the dist/ build locally
 npm run lint         # eslint (vue3-essential + eslint:recommended); reports, does not fix
 npm run test         # alias for test:unit
 npm run test:unit    # node:test suite in tests/
+npm run test:integration:r2 # isolated local Wrangler R2 binding tests (no cloud access)
+npm run test:integration:workerd # local workerd runtime tests
+npm run test:integration:mcp # local-only build and official MCP client tests
+npm run test:e2e:mcp # local-only MCP Apps browser acceptance
 npm run test:e2e:install # download Playwright Chromium (once per machine / after upgrades)
 npm run test:e2e     # build:e2e + Playwright Chromium P0 suite
 npm run test:e2e:ui  # same with Playwright UI
@@ -64,7 +68,7 @@ For the combined local Programmable Board acceptance/release gate (F014–F020 a
 
 ## Deployment
 
-- **GitHub Actions** (`.github/workflows/main.yml`) — workflow `CI`, jobs `Quality` and `E2E (Chromium)` (`needs: quality`). Triggers: push/PR to `main`/`develop`, plus `workflow_dispatch`. Quality: `npm ci`, lint, `test:unit`, build, `assert:no-e2e-hook`. E2E: Playwright Chromium against `dist-e2e/`; on failure uploads `playwright-report/` + `test-results/` (7-day retention). No `continue-on-error`, no deploy job, no secrets. Progressive gating: require Quality first; make E2E required only after it is stable on `develop`/`main`.
+- **GitHub Actions** (`.github/workflows/main.yml`) — workflow `CI`, jobs `Quality` and `E2E (Chromium)` (`needs: quality`). Triggers: push/PR to `main`/`develop`, plus `workflow_dispatch`. Quality: `npm ci`, lint, `test:unit`, `test:integration:r2`, `test:integration:workerd`, production build, `assert:no-e2e-hook`, and production MCP isolation against the production Wrangler configuration and built assets. E2E: Playwright Chromium against `dist-e2e/`, agent bridge E2E, local MCP protocol integration, then MCP Apps E2E reusing the local-only build via `--skip-build` (separate service lifetimes and temporary R2 state). On failure uploads `playwright-report/` + `test-results/` (7-day retention); MCP Apps diagnostics containing capabilities are kept outside these automatic artifact paths. No `continue-on-error`, no deploy job, no secrets. Progressive gating: require Quality first; make E2E required only after it is stable on `develop`/`main`.
 - **Cloudflare** is the deployment target: `wrangler.json` serves `./dist` as static assets.
 - Firebase is not used: no dependency, runtime import, or deploy step.
 

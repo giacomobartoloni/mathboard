@@ -72,7 +72,8 @@ export async function materializeBoardDocument(rawDoc, options = {}) {
     }
     throw new BoardDocumentError(
       BOARD_DOCUMENT_ERROR_CODES.MATERIALIZE_FAILED,
-      error?.message || String(error),
+      undefined,
+      { cause: error },
     )
   }
 }

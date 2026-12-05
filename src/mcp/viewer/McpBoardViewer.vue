@@ -1,0 +1,745 @@
+<!--
+MathBoard
+Copyright (C) 2026 Giacomo Bartoloni
+SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+<template>
+  <main class="viewer" :class="[`viewer--${displayMode}`, `viewer--${themeName}`]" :data-theme="chromeTheme">
+    <section ref="viewport" class="viewer__viewport" aria-label="Board preview"
+      @pointerdown="startPan" @pointermove="movePan" @pointerup="endPan"
+      @pointercancel="endPan" @lostpointercapture="endPan">
+      <canvas ref="boardCanvas" role="img" :aria-label="`${title || 'MathBoard'} rendered board`"></canvas>
+      <p id="board-description" class="viewer__sr-only" role="note">{{ accessibleSummary }}</p>
+      <div v-if="hasBoard && document && document.objects.length === 0" class="viewer__empty">
+        <strong>This board is empty.</strong>
+        <span>Ask the authoring agent to add a formula or explanation.</span>
+      </div>
+      <div v-if="loading && !hasBoard" class="viewer__loading" role="status">Loading board…</div>
+    </section>
+
+    <header class="viewer__header">
+      <div class="viewer__identity">
+        <MathBoardWordmark />
+        <p v-if="status" class="viewer__status" :class="{ 'viewer__status--error': statusIsError }"
+          :role="statusIsError ? 'alert' : 'status'" aria-live="polite">
+          {{ status }}
+        </p>
+      </div>
+      <div class="viewer__actions" role="group" aria-label="Board actions">
+        <button type="button" class="viewer__refresh" aria-label="Refresh" title="Refresh"
+          :disabled="!boardRef || loading" @click="refresh">
+          <font-awesome-icon aria-hidden="true" :icon="['fas', 'arrows-rotate']" />
+        </button>
+        <button type="button" class="viewer__primary" :aria-label="primaryActionLabel" :title="primaryActionLabel"
+          :disabled="!hasBoard || !boardRef || displayedBoardId !== boardRef.id || loading || publishing
+            || (publicationUnknown && !publicationRecovery)"
+          @click="openEditableCopy">
+          <font-awesome-icon aria-hidden="true" :icon="['fas', 'arrow-up-right-from-square']" />
+        </button>
+      </div>
+    </header>
+
+    <ZoomPanel
+      :zoom-level="zoom"
+      :board-theme="themeName"
+      :show-history="false"
+      :show-fit="true"
+      :show-shortcuts="false"
+      :is-fullscreen="displayMode === 'fullscreen'"
+      :fullscreen-supported="fullscreenSupported"
+      :disabled="!hasBoard"
+      @zoom-out="zoomBy(1 / 1.2)"
+      @reset-zoom="resetZoom"
+      @zoom-in="zoomBy(1.2)"
+      @fit="fitToBoard"
+      @cycle-theme="cycleTheme"
+      @toggle-fullscreen="toggleFullscreen"
+    />
+
+    <footer class="viewer__footer">
+      <span v-if="hasBoard" class="viewer__pan-hint">Drag the board to pan · Zoom controls change the view only</span>
+    </footer>
+  </main>
+</template>
+
+<script>
+import { StaticCanvas } from 'fabric'
+import { BoardObjectPolicy } from '../../board/BoardObjectPolicy.js'
+import { materializeBoardDocument } from '../../board/persistence/materializeBoardDocument.js'
+import { disposeMaterializedObject } from '../../board/objects/materialize.js'
+import { createBoardGridPattern } from '../../board/presentation/createBoardGridPattern.js'
+import { syncObjectAutoInk } from '../../config/colors.js'
+import { BOARD_THEMES, cycleBoardTheme, normalizeBoardTheme, uiThemeForBoardTheme } from '../../config/themes.js'
+import MathBoardWordmark from '../../components/MathBoardWordmark.vue'
+import ZoomPanel from '../../components/ZoomPanel.vue'
+import { buildFormulaFromSemanticSpec } from '../../formulas/buildFormulaFromSemanticSpec.js'
+import { MathJaxRuntime } from '../../formulas/MathJaxRuntime.js'
+import { MathJaxSvgFormulaRenderer } from '../../formulas/MathJaxSvgFormulaRenderer.js'
+
+const boardPolicy = new BoardObjectPolicy()
+
+export default {
+  name: 'McpBoardViewer',
+  components: { MathBoardWordmark, ZoomPanel },
+  props: {
+    host: { type: Object, required: true },
+  },
+  data() {
+    return {
+      canvas: null,
+      objects: [],
+      document: null,
+      boardRef: null,
+      displayedVersion: '',
+      displayedBoardId: '',
+      title: '',
+      accessibleSummary: '',
+      zoom: 1,
+      translateX: 0,
+      translateY: 0,
+      themeName: 'light',
+      themeMode: 'automatic',
+      displayMode: 'inline',
+      fullscreenSupported: false,
+      loading: false,
+      publishing: false,
+      status: '',
+      statusIsError: false,
+      pendingShareUrl: '',
+      pendingShareVersion: '',
+      publicationRecovery: null,
+      publicationUnknown: false,
+      renderGeneration: 0,
+      renderAbortController: null,
+      capabilityGeneration: 0,
+      resizeObserver: null,
+      panState: null,
+      destroyed: false,
+      formulaRenderer: null,
+    }
+  },
+  computed: {
+    hasBoard() {
+      return this.displayedVersion !== ''
+    },
+    primaryActionLabel() {
+      if (this.publicationUnknown) {
+        return this.publicationRecovery ? 'Check publication' : 'Publication status unavailable'
+      }
+      return this.pendingShareUrl && this.pendingShareVersion === this.displayedVersion
+        ? 'Open editable copy'
+        : 'Open in MathBoard'
+    },
+    chromeTheme() {
+      return uiThemeForBoardTheme(this.themeName)
+    },
+  },
+  mounted() {
+    this.formulaRenderer = new MathJaxSvgFormulaRenderer(new MathJaxRuntime())
+    this.canvas = new StaticCanvas(this.$refs.boardCanvas, {
+      selection: false,
+      renderOnAddRemove: false,
+      enableRetinaScaling: true,
+      backgroundColor: createBoardGridPattern(BOARD_THEMES.light),
+    })
+    this.resizeObserver = new ResizeObserver(() => this.resizeCanvas())
+    this.resizeObserver.observe(this.$refs.viewport)
+    this.resizeCanvas()
+    this.host.events.addEventListener('toolinput', this.onToolInput)
+    this.host.events.addEventListener('toolresult', this.onToolResult)
+    this.host.events.addEventListener('toolcancelled', this.onToolCancelled)
+    this.host.events.addEventListener('hostcontextchanged', this.onHostContextChanged)
+    this.host.events.addEventListener('ready', this.onHostReady)
+  },
+  beforeUnmount() {
+    return this.dispose()
+  },
+  methods: {
+    async dispose() {
+      if (this.destroyed) return
+      this.destroyed = true
+      this.invalidateRender()
+      this.resizeObserver?.disconnect()
+      this.host.events.removeEventListener('toolinput', this.onToolInput)
+      this.host.events.removeEventListener('toolresult', this.onToolResult)
+      this.host.events.removeEventListener('toolcancelled', this.onToolCancelled)
+      this.host.events.removeEventListener('hostcontextchanged', this.onHostContextChanged)
+      this.host.events.removeEventListener('ready', this.onHostReady)
+      const canvas = this.canvas
+      this.canvas = null
+      this.objects = []
+      // A hidden iframe may never service a queued animation frame.
+      canvas?.cancelRequestedRender()
+      await canvas?.dispose()
+    },
+    invalidateRender() {
+      this.renderAbortController?.abort()
+      this.renderAbortController = null
+      return ++this.renderGeneration
+    },
+    publicationIsCurrent(generation) {
+      return !this.destroyed && generation === this.capabilityGeneration
+    },
+    onHostReady(event) {
+      this.applyHostContext(event.detail || {})
+    },
+    onHostContextChanged(event) {
+      this.applyHostContext(event.detail || {})
+    },
+    applyHostContext(context) {
+      if (this.themeMode === 'automatic' && (context.theme === 'dark' || context.theme === 'light')) {
+        this.setTheme(context.theme)
+      }
+      if (Array.isArray(context.availableDisplayModes)) {
+        this.fullscreenSupported = context.availableDisplayModes.includes('fullscreen')
+      }
+      if (['inline', 'fullscreen', 'pip'].includes(context.displayMode)) this.displayMode = context.displayMode
+    },
+    async toggleFullscreen() {
+      if (!this.fullscreenSupported || typeof this.host.requestDisplayMode !== 'function') return
+      const mode = this.displayMode === 'fullscreen' ? 'inline' : 'fullscreen'
+      try {
+        if (mode === 'fullscreen' && document.fullscreenEnabled && this.$el?.requestFullscreen) {
+          try {
+            await this.$el.requestFullscreen()
+          } catch {
+            // The host may support its own fullscreen presentation without granting iframe fullscreen.
+          }
+        } else if (mode === 'inline' && document.fullscreenElement) {
+          try {
+            await document.exitFullscreen()
+          } catch {
+            // Ask the host to leave fullscreen if the browser API cannot do it here.
+          }
+        }
+        const result = await this.host.requestDisplayMode(mode)
+        const hostMode = ['inline', 'fullscreen', 'pip'].includes(result?.mode) ? result.mode : null
+        const actualMode = document.fullscreenElement === this.$el ? 'fullscreen' : hostMode
+        if (!this.destroyed && actualMode) {
+          this.applyHostContext({ displayMode: actualMode })
+          if (actualMode !== mode) this.setStatus('The host kept the viewer inline. Check its fullscreen support.', true)
+        }
+      } catch {
+        if (!this.destroyed) this.setStatus('The browser or host could not change the viewer display mode. Try again.', true)
+      }
+    },
+    onToolInput(event) {
+      if (this.destroyed) return
+      const ref = event.detail?.arguments?.ref
+      if (!ref || typeof ref.id !== 'string' || typeof ref.key !== 'string') {
+        this.setStatus('The host did not provide a valid working-board capability.', true)
+        return
+      }
+      const changedBoard = this.boardRef && (this.boardRef.id !== ref.id || this.boardRef.key !== ref.key)
+      if (changedBoard) {
+        this.capabilityGeneration += 1
+        this.publishing = false
+        this.displayedBoardId = ''
+        this.pendingShareUrl = ''
+        this.pendingShareVersion = ''
+        this.publicationRecovery = null
+        this.publicationUnknown = false
+        this.setStatus('Loading the selected working board…')
+      }
+      this.invalidateRender()
+      this.loading = true
+      this.boardRef = { id: ref.id, key: ref.key }
+    },
+    async onToolResult(event) {
+      if (this.destroyed || !this.boardRef) return
+      const result = event.detail
+      if (result?.isError) {
+        this.invalidateRender()
+        this.loading = false
+        this.setStatus('The board could not be loaded. Check access and refresh.', true)
+        return
+      }
+      const value = result?.structuredContent
+      if (!value?.document || typeof value.version !== 'string') {
+        this.invalidateRender()
+        this.loading = false
+        this.setStatus('The board could not be loaded. Check access and refresh.', true)
+        return
+      }
+      await this.renderDocument(value.document, value.version)
+    },
+    onToolCancelled() {
+      if (this.destroyed) return
+      this.invalidateRender()
+      this.loading = false
+      this.setStatus('The host cancelled loading this board. The last displayed version is unchanged.', true)
+    },
+    setStatus(message, isError = false) {
+      this.status = message
+      this.statusIsError = isError
+    },
+    async renderDocument(rawDocument, version) {
+      if (this.destroyed) return
+      const generation = this.invalidateRender()
+      const controller = new AbortController()
+      this.renderAbortController = controller
+      const { signal } = controller
+      this.loading = true
+      this.setStatus('Preparing committed board…')
+      let prepared
+      let previousState
+      let swapped = false
+      try {
+        prepared = await materializeBoardDocument(rawDocument, {
+          beforeNode: () => signal.throwIfAborted(),
+          buildPlot: async spec => {
+            const { buildPlotObject } = await import('../../plots/buildPlotObject.js')
+            return buildPlotObject(spec, { signal })
+          },
+          buildFormula: spec => buildFormulaFromSemanticSpec(spec, {
+            render: input => this.formulaRenderer.render(input),
+            defaultInk: BOARD_THEMES[this.themeName].defaultInk,
+          }),
+        })
+        if (generation !== this.renderGeneration || this.destroyed) {
+          this.disposeObjects(prepared.objects)
+          return
+        }
+        await this.preflightRender(prepared.objects)
+        await this.$nextTick()
+        if (generation !== this.renderGeneration || this.destroyed) {
+          this.disposeObjects(prepared.objects)
+          return
+        }
+
+        previousState = {
+          objects: this.objects,
+          document: this.document,
+          title: this.title,
+          accessibleSummary: this.accessibleSummary,
+          displayedVersion: this.displayedVersion,
+          displayedBoardId: this.displayedBoardId,
+          pendingShareUrl: this.pendingShareUrl,
+          pendingShareVersion: this.pendingShareVersion,
+          zoom: this.zoom,
+          translateX: this.translateX,
+          translateY: this.translateY,
+          viewportTransform: this.canvas.viewportTransform.slice(),
+          backgroundColor: this.canvas.backgroundColor,
+        }
+        swapped = true
+        this.canvas.remove(...previousState.objects)
+        this.canvas.add(...prepared.objects)
+        this.objects = prepared.objects
+        this.applyThemeToObjects()
+        this.resizeCanvas()
+        this.fitToBoard()
+        this.canvas.renderAll()
+
+        this.document = prepared.document
+        if (previousState.displayedVersion !== version && previousState.pendingShareVersion !== version) {
+          this.pendingShareUrl = ''
+          this.pendingShareVersion = ''
+        }
+        this.title = prepared.document.title || 'Untitled board'
+        this.accessibleSummary = prepared.document.objects.map(node => {
+          if (node.type === 'text') return node.text
+          if (node.type === 'formula') return `Formula: ${node.latex}`
+          if (node.type === 'plot') return `Plot: y = ${node.latex}`
+          if (node.type === 'rect') return 'Rectangle'
+          return node.type
+        }).join('. ')
+        this.displayedVersion = version
+        this.displayedBoardId = this.boardRef?.id || ''
+        this.disposeObjects(previousState.objects)
+        this.loading = false
+        this.setStatus(prepared.objects.length ? '' : 'This board has no objects yet.')
+      } catch (error) {
+        if (generation !== this.renderGeneration || this.destroyed) {
+          if (prepared && !swapped) this.disposeObjects(prepared.objects)
+          return
+        }
+        let rollbackFailed = false
+        if (swapped && previousState) {
+          this.objects = previousState.objects
+          this.document = previousState.document
+          this.title = previousState.title
+          this.accessibleSummary = previousState.accessibleSummary
+          this.displayedVersion = previousState.displayedVersion
+          this.displayedBoardId = previousState.displayedBoardId
+          this.pendingShareUrl = previousState.pendingShareUrl
+          this.pendingShareVersion = previousState.pendingShareVersion
+          this.zoom = previousState.zoom
+          this.translateX = previousState.translateX
+          this.translateY = previousState.translateY
+          try {
+            this.canvas.remove(...prepared.objects)
+            this.canvas.add(...previousState.objects)
+            this.canvas.backgroundColor = previousState.backgroundColor
+            this.canvas.setViewportTransform(previousState.viewportTransform)
+            this.canvas.renderAll()
+          } catch {
+            rollbackFailed = true
+          }
+          this.disposeObjects(prepared.objects)
+        } else if (prepared) {
+          this.disposeObjects(prepared.objects)
+        }
+        this.loading = false
+        const rawCode = error?.cause?.code || error?.cause?.stage || error?.cause?.name || error?.code
+        const code = typeof rawCode === 'string' ? rawCode.toLowerCase().replace(/[^a-z0-9_]/g, '_') : ''
+        const category = /^[a-z][a-z0-9_]{0,48}$/.test(code) ? ` (${code})` : ''
+        this.setStatus(this.hasBoard
+          ? rollbackFailed
+            ? `Refresh failed. The previous board data is retained, but its canvas could not be redrawn. Try refreshing again.${category}`
+            : `Refresh failed. The last successfully rendered board is still displayed.${category}`
+          : `This board could not be rendered. Check its formulas and plots, then refresh.${category}`, true)
+      } finally {
+        if (this.renderAbortController === controller) this.renderAbortController = null
+      }
+    },
+    disposeObjects(objects) {
+      objects.forEach(object => disposeMaterializedObject(object))
+    },
+    async preflightRender(objects) {
+      const stagingCanvas = new StaticCanvas(document.createElement('canvas'), {
+        width: this.canvas.getWidth(),
+        height: this.canvas.getHeight(),
+        selection: false,
+        renderOnAddRemove: false,
+        enableRetinaScaling: true,
+        backgroundColor: createBoardGridPattern(BOARD_THEMES[this.themeName]),
+      })
+      try {
+        stagingCanvas.add(...objects)
+        this.applyThemeToObjects(stagingCanvas, objects)
+      } finally {
+        try {
+          stagingCanvas.remove(...objects)
+        } finally {
+          stagingCanvas.cancelRequestedRender()
+          await stagingCanvas.dispose()
+        }
+      }
+    },
+    resizeCanvas() {
+      if (!this.canvas || !this.$refs.viewport) return
+      const bounds = this.$refs.viewport.getBoundingClientRect()
+      const width = Math.max(240, Math.floor(bounds.width))
+      const height = Math.max(300, Math.floor(bounds.height))
+      if (width === this.canvas.getWidth() && height === this.canvas.getHeight()) return
+      this.canvas.setDimensions({ width, height })
+      this.canvas.renderAll()
+      if (this.hasBoard) this.fitToBoard()
+    },
+    objectBounds() {
+      const bounds = this.objects.map(object => object.getBoundingRect())
+      if (!bounds.length) return null
+      const left = Math.min(...bounds.map(box => box.left))
+      const top = Math.min(...bounds.map(box => box.top))
+      const right = Math.max(...bounds.map(box => box.left + box.width))
+      const bottom = Math.max(...bounds.map(box => box.top + box.height))
+      return { left, top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) }
+    },
+    applyTransform() {
+      if (!this.canvas) return
+      this.canvas.setViewportTransform([this.zoom, 0, 0, this.zoom, this.translateX || 0, this.translateY || 0])
+      this.canvas.requestRenderAll()
+    },
+    fitToBoard() {
+      if (!this.canvas) return
+      const bounds = this.objectBounds()
+      const compact = this.canvas.getWidth() <= 720
+      const safeArea = compact
+        ? { left: 16, top: 172, right: 16, bottom: 132 }
+        : { left: 0, top: 88, right: 0, bottom: 76 }
+      const availableWidth = this.canvas.getWidth() - safeArea.left - safeArea.right
+      const availableHeight = this.canvas.getHeight() - safeArea.top - safeArea.bottom
+      if (!bounds) {
+        this.zoom = 1
+        this.translateX = 0
+        this.translateY = 0
+      } else {
+        this.zoom = Math.max(0.1, Math.min(3,
+          availableWidth / bounds.width,
+          availableHeight / bounds.height))
+        this.translateX = safeArea.left + (availableWidth - bounds.width * this.zoom) / 2 - bounds.left * this.zoom
+        this.translateY = safeArea.top + (availableHeight - bounds.height * this.zoom) / 2 - bounds.top * this.zoom
+      }
+      this.applyTransform()
+    },
+    zoomBy(factor) {
+      if (!this.canvas) return
+      const previous = this.zoom
+      const next = Math.max(0.1, Math.min(4, previous * factor))
+      const centerX = this.canvas.getWidth() / 2
+      const centerY = this.canvas.getHeight() / 2
+      const worldX = (centerX - (this.translateX || 0)) / previous
+      const worldY = (centerY - (this.translateY || 0)) / previous
+      this.zoom = next
+      this.translateX = centerX - worldX * next
+      this.translateY = centerY - worldY * next
+      this.applyTransform()
+    },
+    resetZoom() {
+      this.zoomBy(1 / this.zoom)
+    },
+    startPan(event) {
+      if (!this.hasBoard || event.button !== 0) return
+      this.panState = { x: event.clientX, y: event.clientY, tx: this.translateX || 0, ty: this.translateY || 0 }
+      event.currentTarget.setPointerCapture?.(event.pointerId)
+      event.currentTarget.classList.add('viewer__viewport--panning')
+    },
+    movePan(event) {
+      if (!this.panState) return
+      this.translateX = this.panState.tx + event.clientX - this.panState.x
+      this.translateY = this.panState.ty + event.clientY - this.panState.y
+      this.applyTransform()
+    },
+    endPan(event) {
+      if (!this.panState) return
+      this.panState = null
+      event.currentTarget.classList.remove('viewer__viewport--panning')
+    },
+    setTheme(themeName) {
+      const normalized = normalizeBoardTheme(themeName)
+      if (this.themeName === normalized && this.canvas) return
+      this.themeName = normalized
+      this.applyThemeToObjects()
+    },
+    cycleTheme() {
+      this.themeMode = 'manual'
+      this.setTheme(cycleBoardTheme(this.themeName))
+    },
+    applyThemeToObjects(canvas = this.canvas, objects = this.objects) {
+      if (!canvas) return
+      const theme = BOARD_THEMES[this.themeName]
+      canvas.backgroundColor = createBoardGridPattern(theme)
+      const update = object => {
+        syncObjectAutoInk(object, theme, {
+          formulaRenderer: this.formulaRenderer,
+          objectPolicy: boardPolicy,
+        })
+        object.getObjects?.().forEach(update)
+      }
+      objects.forEach(update)
+      canvas.renderAll()
+    },
+    async refresh() {
+      if (this.destroyed || !this.boardRef || this.loading) return
+      const requestRef = { id: this.boardRef.id, key: this.boardRef.key }
+      const requestGeneration = this.renderGeneration
+      const requestIsCurrent = () => !this.destroyed
+        && requestGeneration === this.renderGeneration
+        && this.boardRef?.id === requestRef.id
+        && this.boardRef?.key === requestRef.key
+      this.loading = true
+      this.setStatus('Refreshing the latest committed version…')
+      try {
+        const result = await this.host.app.callServerTool({
+          name: 'mathboard_get_document',
+          arguments: { ref: requestRef },
+        })
+        if (!requestIsCurrent()) return
+        if (result.isError) {
+          this.loading = false
+          const error = result.structuredContent?.error?.code
+          if (error === 'board_expired') this.setStatus('This working board has expired.', true)
+          else this.setStatus('Refresh failed. The last successfully rendered board is still displayed.', true)
+          return
+        }
+        const value = result.structuredContent
+        if (!value?.document || typeof value.version !== 'string') throw new Error('invalid_response')
+        await this.renderDocument(value.document, value.version)
+      } catch {
+        if (!requestIsCurrent()) return
+        this.loading = false
+        this.setStatus(this.hasBoard
+          ? 'Refresh failed. The last successfully rendered board is still displayed.'
+          : 'The board could not be refreshed.', true)
+      }
+    },
+    async openEditableCopy() {
+      if (this.destroyed || this.loading || this.publishing || !this.boardRef || !this.displayedVersion
+        || this.displayedBoardId !== this.boardRef.id) return
+      if (this.publicationUnknown && !this.publicationRecovery) return
+      const generation = this.capabilityGeneration
+      this.publishing = true
+      try {
+        if (this.publicationUnknown) {
+          await this.checkPublication(generation)
+        } else if (this.pendingShareUrl && this.pendingShareVersion === this.displayedVersion) {
+          await this.openPublishedShare(this.displayedVersion, generation)
+        } else {
+          await this.publishDisplayedVersion(generation)
+        }
+      } finally {
+        if (this.publicationIsCurrent(generation)) this.publishing = false
+      }
+    },
+    async publishDisplayedVersion(generation) {
+      const requestRef = { id: this.boardRef.id, key: this.boardRef.key }
+      const requestedVersion = this.displayedVersion
+      this.setStatus('Publishing the displayed committed version…')
+      try {
+        const result = await this.host.app.callServerTool({
+          name: 'mathboard_publish_share',
+          arguments: {
+            ref: requestRef,
+            expectedVersion: requestedVersion,
+          },
+        })
+        if (!this.publicationIsCurrent(generation)) return
+        if (result.isError) {
+          const error = result.structuredContent?.error
+          if (error?.code === 'stale_version') {
+            this.setStatus('The working board changed after this version was displayed. Refresh before publishing.', true)
+          } else if (error?.code === 'unknown_execution_outcome') {
+            const recovery = error.recovery
+            const publication = recovery?.publication
+            this.publicationUnknown = true
+            if (recovery?.sourceBoardId === requestRef.id && recovery?.expectedVersion === requestedVersion
+              && /^[A-Za-z0-9_-]{22}$/.test(publication?.id || '')
+              && /^[A-Za-z0-9_-]{43}$/.test(publication?.key || '')) {
+              this.publicationRecovery = {
+                sourceBoardId: recovery.sourceBoardId,
+                expectedVersion: recovery.expectedVersion,
+                publication: { id: publication.id, key: publication.key },
+              }
+              this.setStatus('The publication outcome is unknown. Check publication before retrying.', true)
+            } else {
+              this.setStatus('The publication outcome is unknown and no readback reference was provided. Do not retry.', true)
+            }
+          } else {
+            this.setStatus('The editable copy could not be published. Refresh and retry if needed.', true)
+          }
+          return
+        }
+        const shareUrl = result.structuredContent?.shareUrl
+        if (typeof shareUrl !== 'string') throw new Error('invalid_share_response')
+        if (this.displayedVersion !== requestedVersion) {
+          this.setStatus('An immutable snapshot for an earlier displayed version was published. It was not opened.', true)
+          return
+        }
+        this.pendingShareUrl = shareUrl
+        this.pendingShareVersion = requestedVersion
+        await this.openPublishedShare(requestedVersion, generation)
+      } catch {
+        if (!this.publicationIsCurrent(generation)) return
+        this.publicationUnknown = true
+        this.setStatus('The publication outcome is unknown. Do not retry until its status can be read back.', true)
+      }
+    },
+    async checkPublication(generation) {
+      const recovery = this.publicationRecovery
+      this.setStatus('Reading back the immutable share before any retry…')
+      try {
+        const result = await this.host.app.callServerTool({
+          name: 'mathboard_check_publication',
+          arguments: {
+            sourceBoardId: recovery.sourceBoardId,
+            expectedVersion: recovery.expectedVersion,
+            publication: { id: recovery.publication.id, key: recovery.publication.key },
+          },
+        })
+        if (!this.publicationIsCurrent(generation)) return
+        if (result.isError) {
+          this.setStatus('Publication status could not be confirmed. Check again before retrying.', true)
+          return
+        }
+        const value = result.structuredContent
+        if (value?.published === true && typeof value.shareUrl === 'string') {
+          this.publicationRecovery = null
+          this.publicationUnknown = false
+          if (this.displayedVersion === recovery.expectedVersion) {
+            this.pendingShareUrl = value.shareUrl
+            this.pendingShareVersion = recovery.expectedVersion
+            await this.openPublishedShare(recovery.expectedVersion, generation)
+          } else {
+            this.setStatus('A share for an earlier displayed version was confirmed. It was not opened.', true)
+          }
+          return
+        }
+        if (value?.published === false) {
+          this.publicationRecovery = null
+          this.publicationUnknown = false
+          this.setStatus(this.displayedVersion === recovery.expectedVersion
+            ? 'No share was found. It is safe to retry this displayed version.'
+            : 'No share was found for the earlier version. Publish the currently displayed version if needed.')
+          return
+        }
+        throw new Error('invalid_publication_readback')
+      } catch {
+        if (!this.publicationIsCurrent(generation)) return
+        this.setStatus('Publication status could not be confirmed. Check again before retrying.', true)
+      }
+    },
+    async openPublishedShare(version, generation) {
+      const canOpen = () => this.publicationIsCurrent(generation) && !this.loading
+        && this.displayedVersion === version && this.pendingShareVersion === version
+        && Boolean(this.pendingShareUrl)
+      if (!canOpen()) return
+      try {
+        const result = await this.host.app.openLink({ url: this.pendingShareUrl })
+        if (!canOpen()) return
+        if (result?.isError) this.setStatus('The share is ready, but the host blocked opening it. Activate Open editable copy to try again.')
+        else this.setStatus('Opening the editable MathBoard copy…')
+      } catch {
+        if (!canOpen()) return
+        this.setStatus('The share is ready, but the host could not open it. Activate Open editable copy to try again.')
+      }
+    },
+  },
+}
+</script>
+
+<style>
+:root {
+  font-family: Avenir, Helvetica, Arial, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 280px; min-height: 100vh; background: var(--surface-muted); }
+button { font: inherit; }
+
+.viewer {
+  position: relative;
+  width: 100%;
+  min-height: 100vh;
+  overflow: hidden;
+  color: var(--text-primary);
+  background: var(--surface-muted);
+}
+.viewer__header { position: absolute; z-index: 20; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; pointer-events: none; }
+.viewer__identity { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; pointer-events: none; }
+
+.viewer__status { max-width: min(520px, 90vw); margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-secondary); background: var(--surface-secondary); font-size: 0.85rem; }
+.viewer__status--error { color: var(--danger); background: var(--danger-hover); }
+.viewer__viewport { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--surface-secondary); cursor: grab; touch-action: none; }
+.viewer__viewport--panning { cursor: grabbing; }
+.viewer__viewport .canvas-container { position: absolute !important; inset: 0; }
+.viewer__viewport canvas { display: block; }
+.viewer .zoom-panel { width: max-content; }
+.viewer__empty, .viewer__loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 8px; padding: 20px; color: var(--text-secondary); text-align: center; pointer-events: none; }
+.viewer__sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.viewer__empty strong { color: var(--text-primary); }
+.viewer__actions { display: flex; flex: 0 0 auto; align-items: stretch; justify-content: flex-end; gap: 8px; pointer-events: auto; }
+.viewer__actions button { min-height: 44px; padding: 8px 14px; border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-primary); background: var(--surface-secondary); box-shadow: var(--panel-shadow); cursor: pointer; }
+.viewer__actions button:hover:not(:disabled) { box-shadow: var(--panel-shadow), inset 0 0 0 1px var(--border-color); }
+.viewer__actions button:focus-visible { outline: 2px solid var(--selected-bg); outline-offset: 2px; }
+.viewer__actions button:disabled { cursor: not-allowed; opacity: 0.55; }
+.viewer__actions .viewer__primary { border-color: var(--selected-bg); color: var(--selected-text); background: var(--selected-bg); font-weight: 650; }
+.viewer__actions .viewer__primary:hover:not(:disabled) { filter: brightness(1.08); }
+.viewer__footer { position: absolute; z-index: 20; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); display: flex; align-items: center; justify-content: flex-end; gap: 10px; color: var(--text-muted); font-size: 0.75rem; overflow-wrap: anywhere; pointer-events: auto; }
+.viewer--pip .viewer__header { top: 8px; left: 8px; right: 8px; }
+.viewer--pip .viewer__pan-hint { display: none; }
+@media (max-width: 720px) {
+  .viewer__header { flex-direction: row; gap: 8px; }
+  .viewer__actions { width: max-content; max-width: 100%; flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
+  .viewer__footer { right: 12px; bottom: max(68px, calc(env(safe-area-inset-bottom) + 60px)); }
+  .viewer__pan-hint { display: none; }
+}
+@media (max-width: 460px) {
+  .viewer__header { flex-direction: column; }
+}
+@media (max-width: 600px) {
+  .viewer .zoom-panel { right: auto; justify-content: flex-start; }
+}
+</style>
