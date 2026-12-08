@@ -148,6 +148,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 identifiers, raw host information or user identifiers are included.
                 Missing privacy signals do not establish consent. Delivery is best effort,
                 with no persistent queue or retry.
+                Separately enabled remote authoring analytics may record confirmed object
+                creation, deletion and formula or plot edits using the same functional
+                categories as the editor, without host identity or board contents. The MCP
+                server drops events when the request exposes Do Not Track or Global Privacy
+                Control; the host may not forward the end user's preferences. This collection
+                remains disabled until its separate privacy and release review is complete.
                 An imported share originating from Remote MCP may carry a categorical
                 source in the existing successful import event, not an individual tracking ID.
                 The provider receives ordinary technical connection data from the sender.
