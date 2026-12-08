@@ -35,7 +35,12 @@ async function authenticatedFetch(worker, input, init) {
   const request = new Request(input, init)
   const headers = new Headers(request.headers)
   headers.set('Authorization', 'Bearer ' + token)
-  return worker.fetch(new Request(request, { headers }))
+  // Wrangler's Miniflare uses its own Request class; cross the boundary with primitives.
+  return worker.fetch(request.url, {
+    method: request.method,
+    headers: Object.fromEntries(headers),
+    body: request.body ? await request.arrayBuffer() : undefined,
+  })
 }
 
 test('the candidate Wrangler configuration defaults to disabled, including matching static assets', async () => {
