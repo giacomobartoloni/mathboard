@@ -51,6 +51,9 @@ jobs:
       - name: Production MCP isolation
         run: node --test tests/integration/productionMcpIsolation.test.js
 
+      - name: Isolated MCP deployment candidate
+        run: npm run test:integration:mcp-pilot
+
   e2e:
     name: E2E (Chromium)
     runs-on: ubuntu-latest
