@@ -145,6 +145,7 @@ export function executeDocumentCommand(source, command) {
     return { document, result: structuredClone(document.objects), changed: false }
   }
   let result
+  let effect
   let changed = true
   if (command.method === 'create' || command.method === 'createMany') {
     onlyKeys(params, command.method === 'create' ? ['spec'] : ['specs'])
@@ -152,20 +153,26 @@ export function executeDocumentCommand(source, command) {
     if (!Array.isArray(specs) || !specs.length || specs.length > MAX_BATCH) fail(C.INVALID_SPEC)
     const nodes = specs.map(createNode)
     document.objects.push(...nodes)
+    effect = { kind: 'create', objectKinds: nodes.map(node => node.type === 'rect' ? 'shape' : node.type) }
     result = command.method === 'create' ? nodes[0] : nodes
   } else {
     onlyKeys(params, command.method === 'update' ? ['id', 'patch'] : ['id'])
     const index = targetIndex(document.objects, params.id)
     if (command.method === 'delete') {
       result = document.objects.splice(index, 1)[0]
+      effect = { kind: 'delete', objectKinds: [result.type === 'rect' ? 'shape' : result.type] }
     } else {
       const current = document.objects[index]
       result = updateNode(current, params.patch)
       changed = !sameJsonValue(current, result)
+      // Match the native controller's semantic edit paths, not generic transforms.
+      if (current.type === 'plot') effect = { kind: 'plot_edit' }
+      else if (current.type === 'formula' && ['latex', 'fill', 'stroke', 'mathboardInkMode']
+        .some(field => Object.hasOwn(params.patch, field))) effect = { kind: 'formula_edit' }
       document.objects[index] = result
     }
   }
   if (changed) document.version = boardDocumentVersionForObjects(document.objects)
   validateBoardDocument(document)
-  return { document, result: structuredClone(result), changed }
+  return { document, result: structuredClone(result), changed, ...(changed && effect ? { effect } : {}) }
 }
