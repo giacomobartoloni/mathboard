@@ -204,6 +204,7 @@ export function createRemoteMcpServer(env, requestUrl) {
   const server = new McpServer({ name: 'MathBoard Remote MCP', version: '1.15.0' })
   const origin = new URL(requestUrl).origin
   const viewerOrigin = env.MCP_VIEWER_ORIGIN ? new URL(env.MCP_VIEWER_ORIGIN).origin : origin
+  const appOrigin = env.MATHBOARD_APP_ORIGIN ? new URL(env.MATHBOARD_APP_ORIGIN).origin : origin
 
   registerAppResource(server, 'MathBoard board viewer', MCP_UI_RESOURCE_URI, {
     description: 'Read-only semantic board viewer.',
@@ -330,7 +331,7 @@ export function createRemoteMcpServer(env, requestUrl) {
     _meta: appOnly(),
   }, runTool(async ({ ref, expectedVersion: version }) => {
     const share = await publishWorkingBoard(env.BOARD_SHARES, ref, version)
-    const shareUrl = new URL('/', origin)
+    const shareUrl = new URL('/', appOrigin)
     shareUrl.hash = `b=${share.id},${share.key}`
     return toolSuccess({ shareUrl: shareUrl.href, expiresAt: share.expiresAt },
       'Created an independent immutable share. Open it in MathBoard to import an editable local copy.')
@@ -345,7 +346,7 @@ export function createRemoteMcpServer(env, requestUrl) {
   }, runTool(async ({ sourceBoardId, expectedVersion: version, publication }) => {
     const result = await checkWorkingBoardPublication(env.BOARD_SHARES, sourceBoardId, version, publication)
     if (!result.published) return toolSuccess(result, 'R2 confirms that this publication attempt did not produce an available share.')
-    const shareUrl = new URL('/', origin)
+    const shareUrl = new URL('/', appOrigin)
     shareUrl.hash = `b=${result.id},${publication.key}`
     return toolSuccess({ ...result, shareUrl: shareUrl.href },
       'R2 confirms that the immutable share was published. Open it in MathBoard to import an editable copy.')
