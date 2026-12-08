@@ -22,6 +22,7 @@
     "test:unit": "node --test tests/*.test.js",
     "test:integration:r2": "node --test tests/integration/workingBoardsR2.test.js",
     "test:integration:workerd": "node --test tests/integration/workingBoardsWorkerd.test.js",
+    "test:integration:mcp-pilot": "npm run build:mcp && node --test tests/integration/remoteMcpDeployment.test.js",
     "test:integration:mcp": "node tools/mcp-local.mjs protocol",
     "test:e2e:mcp": "node tools/mcp-local.mjs e2e",
     "mcp:dev": "node tools/mcp-local.mjs dev",
