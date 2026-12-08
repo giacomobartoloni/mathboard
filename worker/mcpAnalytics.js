@@ -56,7 +56,7 @@ function createSender(env, request, ctx, enabled, fetchEvent) {
     const deliver = async () => {
       try {
         // Global per-location telemetry budget; no user or board key.
-        const { success } = await env.MCP_ANALYTICS_RATE_LIMITER.limit({ key: 'viewer' })
+        const { success } = await env.MCP_ANALYTICS_RATE_LIMITER.limit({ key: 'events' })
         if (!success) return
         const controller = new AbortController()
         const timeout = setTimeout(() => controller.abort(), 3000)
@@ -74,7 +74,6 @@ function createSender(env, request, ctx, enabled, fetchEvent) {
     try { ctx.waitUntil(delivery) } catch { /* Delivery is best effort. */ }
   }
 }
-
 
 export function createMcpAnalytics(env, request, ctx, { fetchEvent = fetch } = {}) {
   const send = createSender(env, request, ctx, env.MCP_ANALYTICS_ENABLED === 'true', fetchEvent)
