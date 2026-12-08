@@ -73,7 +73,7 @@ export async function createBoardShare(document, { desktop = false } = {}) {
   return { url: `${origin}${pathname}#b=${body.id},${key}`, expiresAt: body.expiresAt }
 }
 
-export async function downloadBoardShare({ id, key }, { desktop = false } = {}) {
+export async function downloadBoardShare({ id, key }, { desktop = false, includeSource = false } = {}) {
   const origin = desktop ? 'https://mathboard.app' : window.location.origin
   let response
   try { response = await fetch(origin + API_PATH + '/' + id, { cache: 'no-store' }) }
@@ -83,5 +83,7 @@ export async function downloadBoardShare({ id, key }, { desktop = false } = {}) 
   let bytes
   try { bytes = await boundedBytes(response.body, SHARE_MAX_CIPHERTEXT_BYTES) }
   catch { throw new BoardShareError('download', 'Shared board exceeds the size limit.') }
-  return decryptSharedBoard(bytes, key)
+  const document = await decryptSharedBoard(bytes, key)
+  if (!includeSource) return document
+  return { document, source: response.headers.get('X-MathBoard-Share-Source') === 'mcp' ? 'mcp' : null }
 }
