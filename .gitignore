@@ -3,6 +3,7 @@ node_modules
 /dist
 /dist-e2e
 /dist-mcp-local
+/dist-mcp
 /test-results/
 /playwright-report/
 /playwright/.cache/
