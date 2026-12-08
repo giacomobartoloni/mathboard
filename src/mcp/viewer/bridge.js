@@ -5,6 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 */
 
 import { App, PostMessageTransport } from '@modelcontextprotocol/ext-apps'
+import { classifyMcpHost, createViewerAnalytics } from '../../analytics/mcp.js'
 
 /** MCP Apps protocol boundary kept outside the Vue viewer. */
 export function createViewerBridge(onTeardown) {
@@ -20,7 +21,18 @@ export function createViewerBridge(onTeardown) {
   app.ontoolresult = params => dispatch('toolresult', params)
   app.ontoolcancelled = params => dispatch('toolcancelled', params)
   app.onhostcontextchanged = params => dispatch('hostcontextchanged', params)
+  const analytics = createViewerAnalytics({
+    enabled: () => connected && document.querySelector('meta[name="mathboard-mcp-analytics"]')?.content === 'enabled',
+    host: () => classifyMcpHost(app.getHostVersion?.()?.name),
+    send: async args => {
+      const result = await app.callServerTool({ name: 'mathboard_record_viewer_event', arguments: args })
+      if (result?.isError) throw new Error('Analytics unavailable')
+    },
+  })
+  let connected = false
   app.onteardown = async () => {
+    connected = false
+    analytics.dispose()
     await onTeardown()
     return {}
   }
@@ -29,8 +41,10 @@ export function createViewerBridge(onTeardown) {
   return {
     app,
     events,
+    analytics,
     async connect() {
       await app.connect(transport)
+      connected = true
       dispatch('ready', app.getHostContext())
     },
     requestDisplayMode(mode) {
