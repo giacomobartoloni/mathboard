@@ -18,7 +18,8 @@
     "MCP_SERVER_ORIGIN": "https://mcp.mathboard.app",
     "MCP_VIEWER_ORIGIN": "https://mcp.mathboard.app",
     "MATHBOARD_APP_ORIGIN": "",
-    "MCP_ANALYTICS_ENABLED": "false"
+    "MCP_ANALYTICS_ENABLED": "false",
+    "MCP_SERVER_ANALYTICS_ENABLED": "false"
   },
   "assets": {
     "directory": "./dist-mcp",
