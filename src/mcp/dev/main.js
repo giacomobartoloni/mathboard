@@ -103,6 +103,11 @@ let opening = false
 let requestInFlight = false
 let releaseDelayedPublicationResult = null
 
+// Local-only diagnostic checkpoints. Never pass tool arguments, results or errors.
+function traceLifecycle(stage) {
+  console.info(`MathBoard local MCP lifecycle: ${stage}`)
+}
+
 function showStatus(message, failed = false) {
   status.textContent = message
   status.classList.toggle('host-status--error', failed)
@@ -151,11 +156,27 @@ async function closeSandbox() {
   const previousBridge = bridge
   bridge = null
   if (!previousBridge) return
-  try { await previousBridge.teardownResource({}) }
-  finally { await previousBridge.close() }
+  traceLifecycle('teardown-start')
+  try {
+    await previousBridge.teardownResource({})
+    traceLifecycle('teardown-done')
+  } catch (error) {
+    traceLifecycle('teardown-failed')
+    throw error
+  } finally {
+    traceLifecycle('close-start')
+    try {
+      await previousBridge.close()
+      traceLifecycle('close-done')
+    } catch (error) {
+      traceLifecycle('close-failed')
+      throw error
+    }
+  }
 }
 
 async function startSandbox(showResult, ref) {
+  traceLifecycle('resource-discovery-start')
   const tools = await client.listTools()
   const showTool = tools.tools.find(tool => tool.name === 'mathboard_show_board')
   const resourceUri = showTool && getToolUiResourceUri(showTool)
@@ -165,6 +186,7 @@ async function startSandbox(showResult, ref) {
   if (!resources.resources.some(resource => resource.uri === resourceUri)) {
     throw new Error('viewer_resource_missing')
   }
+  traceLifecycle('resource-read-start')
   const resource = await client.readResource({ uri: resourceUri })
   const content = resource.contents?.find(item => item.mimeType === RESOURCE_MIME_TYPE && typeof item.text === 'string')
   const resourceCsp = content?._meta?.ui?.csp
@@ -172,6 +194,7 @@ async function startSandbox(showResult, ref) {
     throw new Error('viewer_resource_invalid')
   }
 
+  traceLifecycle('resource-validated')
   appTools = new Set(tools.tools.filter(isToolVisibilityAppOnly).map(tool => tool.name))
   const nextBridge = new AppBridge(null, { name: 'MathBoard local host', version: '1.0.0' }, {
     openLinks: {}, serverTools: {},
@@ -269,23 +292,39 @@ async function startSandbox(showResult, ref) {
   }
   nextBridge.onsandboxready = async () => {
     if (bridge !== nextBridge) return
-    await nextBridge.sendSandboxResourceReady({
-      html: content.text,
-      sandbox: 'allow-scripts allow-same-origin',
-      csp: resourceCsp,
-    })
+    traceLifecycle('sandbox-ready-received')
+    try {
+      await nextBridge.sendSandboxResourceReady({
+        html: content.text,
+        sandbox: 'allow-scripts allow-same-origin',
+        csp: resourceCsp,
+      })
+      traceLifecycle('resource-sent')
+    } catch (error) {
+      traceLifecycle('resource-send-failed')
+      throw error
+    }
   }
   nextBridge.oninitialized = async () => {
     if (bridge !== nextBridge) return
-    await nextBridge.sendToolInput({ arguments: { ref } })
-    if (bridge !== nextBridge) return
-    if (viewerResponseChoice.value === 'cancel-initial-result') {
-      await nextBridge.sendToolCancelled({ reason: 'local test' })
-      if (bridge === nextBridge) showStatus('The local host cancelled the initial viewer result.')
-      return
+    traceLifecycle('initialized-received')
+    try {
+      await nextBridge.sendToolInput({ arguments: { ref } })
+      traceLifecycle('tool-input-sent')
+      if (bridge !== nextBridge) return
+      if (viewerResponseChoice.value === 'cancel-initial-result') {
+        await nextBridge.sendToolCancelled({ reason: 'local test' })
+        if (bridge === nextBridge) showStatus('The local host cancelled the initial viewer result.')
+        traceLifecycle('tool-cancelled-sent')
+        return
+      }
+      await nextBridge.sendToolResult(showResult)
+      if (bridge === nextBridge) showStatus('The committed board is displayed in the sandboxed viewer.')
+      traceLifecycle('tool-result-sent')
+    } catch (error) {
+      traceLifecycle('initial-delivery-failed')
+      throw error
     }
-    await nextBridge.sendToolResult(showResult)
-    if (bridge === nextBridge) showStatus('The committed board is displayed in the sandboxed viewer.')
   }
 
   // A new bridge owns a new browsing context. The previous bridge has already
@@ -298,15 +337,19 @@ async function startSandbox(showResult, ref) {
   // The proxy announces readiness from its module, before iframe load is
   // guaranteed to fire. Install the SDK transport before starting navigation.
   const proxyTransport = new PostMessageTransport(nextFrame.contentWindow, nextFrame.contentWindow)
+  traceLifecycle('bridge-connect-start')
   await nextBridge.connect(proxyTransport)
+  traceLifecycle('bridge-connected')
   viewerShell.hidden = false
   const cspQuery = encodeURIComponent(JSON.stringify(resourceCsp.resourceDomains))
   const loaded = new Promise((resolve, reject) => {
     nextFrame.addEventListener('load', resolve, { once: true })
     nextFrame.addEventListener('error', reject, { once: true })
   })
+  traceLifecycle('proxy-navigation-start')
   nextFrame.src = `${VIEWER_ORIGIN}/mcp/proxy.html?domains=${cspQuery}`
   await loaded
+  traceLifecycle('proxy-loaded')
 }
 
 async function createQuadraticBoard() {
@@ -316,10 +359,13 @@ async function createQuadraticBoard() {
   modifyButton.disabled = true
   viewerShell.hidden = true
   showStatus('Creating an encrypted board and semantic content with MCP…')
+  traceLifecycle('workflow-start')
   try {
     await closeSandbox()
+    traceLifecycle('board-create-start')
     const created = toolData(await callModelTool('mathboard_boards_create', { title: 'Quadratic equations' }))
     currentBoardRef = created.ref
+    traceLifecycle('board-created')
     const specs = [
       { type: 'rect', left: 98, top: 58, width: 356, height: 442, fill: 'transparent', stroke: '#cdd7e1', strokeWidth: 1 },
       { type: 'text', text: 'Quadratic equations', left: 110, top: 70, fontSize: 32, width: 350 },
@@ -334,14 +380,17 @@ async function createQuadraticBoard() {
         axisNumbers: true, border: true, color: 'auto', left: 148, top: 328,
       },
     ]
+    traceLifecycle('board-mutation-start')
     const committed = toolData(await callModelTool('mathboard_create_many', {
       ref: created.ref, expectedVersion: created.version, specs,
     }))
     currentFormulaId = committed.objects.find(object => object.type === 'formula')?.id
+    traceLifecycle('board-committed')
     const shown = await callModelTool('mathboard_show_board', { ref: created.ref })
     if (shown.isError || !shown.structuredContent?.document || !shown.structuredContent?.version) {
       throw new Error('show_failed')
     }
+    traceLifecycle('board-shown')
     // Only the initialization callback owns the final viewer status.
     showStatus(`Quadratic board created at committed version ${committed.version}. Loading the viewer…`)
     await startSandbox(shown, created.ref)
@@ -349,6 +398,7 @@ async function createQuadraticBoard() {
     displayChoice.disabled = false
     modifyButton.disabled = !currentFormulaId
   } catch {
+    traceLifecycle('workflow-failed')
     showStatus('The local MCP workflow failed. Check that the local Worker and viewer proxy are running.', true)
     viewerShell.hidden = true
   } finally {
