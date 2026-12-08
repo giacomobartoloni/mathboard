@@ -479,7 +479,7 @@ export default {
         await nextTick()
         try {
           const { connectDesktopBoardBridge } = await import('./platform/desktopBoardBridge.js')
-          const disconnect = await connectDesktopBoardBridge(() => drawBoardRef.value)
+          const disconnect = await connectDesktopBoardBridge(() => drawBoardRef.value, { trackEvent })
           if (componentUnmounted) disconnect()
           else disconnectDesktopBoardBridge = disconnect
         } catch (error) {
