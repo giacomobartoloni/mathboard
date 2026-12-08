@@ -106,7 +106,7 @@ export function createBoardOperationAnalytics({ trackEvent, trackBoardEngaged, r
       safeCall(recordProductAction)
     }
     if (eventName) {
-      // Only the native bridge supplies MCP provenance, never model-supplied parameters.
+      // Trusted native or remote adapters supply MCP provenance, never model parameters.
       if (interactionChannel === 'mcp') metadata = { ...metadata, interaction_channel: 'mcp' }
       safeCall(trackEvent, eventName, metadata)
     }
