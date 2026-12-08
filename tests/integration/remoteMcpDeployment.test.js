@@ -47,6 +47,7 @@ test('the candidate Wrangler configuration defaults to disabled, including match
   const config = JSON.parse(await readFile(candidateConfig, 'utf8'))
   assert.equal(config.vars.MCP_ENABLED, 'false')
   assert.equal(config.vars.MCP_ANALYTICS_ENABLED, 'false')
+  assert.equal(config.vars.MCP_SERVER_ANALYTICS_ENABLED, 'false')
   assert.equal(config.vars.MATHBOARD_APP_ORIGIN, '')
   assert.equal(Object.hasOwn(config.vars, 'MCP_PILOT_TOKEN'), false)
   assert.equal(config.assets.run_worker_first, true)
