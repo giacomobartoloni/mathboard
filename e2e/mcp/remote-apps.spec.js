@@ -909,35 +909,47 @@ test('host cancellation ends the initial load and Refresh recovers through the r
 })
 
 test('replacing the local viewer tears down the old Vue view and keeps one publication handler', async ({ page }) => {
-  let teardownCount = 0
-  await page.exposeFunction('reportMathBoardViewerUnmount', () => { teardownCount += 1 })
-  const calls = trackViewerCalls(page)
-  await page.goto('/mcp/dev-host.html')
-  await expect(page.getByRole('status').filter({ hasText: 'Connected to local MCP' })).toBeVisible()
-  const createButton = page.getByRole('button', { name: 'Create quadratic board' })
-  const proxy = page.frameLocator('iframe[title="MathBoard MCP sandbox"]')
-  const viewer = proxy.frameLocator('iframe[title="MathBoard board viewer"]')
-
-  await createButton.click()
-  await expect(viewer.getByRole('img', { name: 'Quadratic equations rendered board' })).toBeVisible()
-  await expect(page.getByRole('status').filter({ hasText: 'committed board is displayed' }))
-    .toContainText('in the sandboxed viewer')
-  await viewer.getByRole('main').evaluate(element => {
-    const observer = new MutationObserver(() => {
-      if (element.isConnected) return
-      observer.disconnect()
-      void window.reportMathBoardViewerUnmount()
-    })
-    observer.observe(element.parentNode, { childList: true })
+  const stages = []
+  page.on('console', message => {
+    const match = /^MathBoard local MCP lifecycle: ([a-z-]{1,48})$/.exec(message.text())
+    if (match && stages.length < 100) stages.push(match[1])
   })
-  await createButton.click()
-  await expect.poll(() => teardownCount).toBe(1)
-  await expect(page.getByRole('status').filter({ hasText: 'committed board is displayed' }))
-    .toContainText('in the sandboxed viewer')
-  await expect(viewer.getByText('Formula: x^2-4=0')).toHaveCount(1)
+  try {
+    let teardownCount = 0
+    await page.exposeFunction('reportMathBoardViewerUnmount', () => { teardownCount += 1 })
+    const calls = trackViewerCalls(page)
+    await page.goto('/mcp/dev-host.html')
+    await expect(page.getByRole('status').filter({ hasText: 'Connected to local MCP' })).toBeVisible()
+    const createButton = page.getByRole('button', { name: 'Create quadratic board' })
+    const proxy = page.frameLocator('iframe[title="MathBoard MCP sandbox"]')
+    const viewer = proxy.frameLocator('iframe[title="MathBoard board viewer"]')
 
-  await page.getByLabel('Block external navigation').check()
-  await viewer.getByRole('button', { name: 'Open in MathBoard' }).click()
-  await expect(viewer.getByRole('status')).toContainText('share is ready, but the host blocked opening it')
-  await expect.poll(() => calls.filter(call => call.name === 'mathboard_publish_share').length).toBe(1)
+    await createButton.click()
+    await expect(viewer.getByRole('img', { name: 'Quadratic equations rendered board' })).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: 'committed board is displayed' }))
+      .toContainText('in the sandboxed viewer')
+    await viewer.getByRole('main').evaluate(element => {
+      const observer = new MutationObserver(() => {
+        if (element.isConnected) return
+        observer.disconnect()
+        void window.reportMathBoardViewerUnmount()
+      })
+      observer.observe(element.parentNode, { childList: true })
+    })
+    await createButton.click()
+    await expect.poll(() => teardownCount).toBe(1)
+    await expect(page.getByRole('status').filter({ hasText: 'committed board is displayed' }))
+      .toContainText('in the sandboxed viewer')
+    await expect(viewer.getByText('Formula: x^2-4=0')).toHaveCount(1)
+
+    await page.getByLabel('Block external navigation').check()
+    await viewer.getByRole('button', { name: 'Open in MathBoard' }).click()
+    await expect(viewer.getByRole('status')).toContainText('share is ready, but the host blocked opening it')
+    await expect.poll(() => calls.filter(call => call.name === 'mathboard_publish_share').length).toBe(1)
+  } catch (error) {
+    // Emit only bounded, fixed stage names. Never attach raw protocol messages,
+    // capability-bearing URLs, board documents or browser error details.
+    console.info(`Local MCP replacement lifecycle: ${stages.join(' > ')}`)
+    throw error
+  }
 })
