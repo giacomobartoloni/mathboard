@@ -78,7 +78,7 @@ const modifyButton = document.querySelector('#modify-board')
 const themeChoice = document.querySelector('#theme-choice')
 const displayChoice = document.querySelector('#display-choice')
 const viewerResponseChoice = document.querySelector('#viewer-response-choice')
-const proxyFrame = document.querySelector('#mcp-proxy')
+let proxyFrame = document.querySelector('#mcp-proxy')
 const viewerShell = document.querySelector('#viewer-shell')
 const releasePublicationButton = document.querySelector('#release-publication-result')
 
@@ -268,6 +268,7 @@ async function startSandbox(showResult, ref) {
     return {}
   }
   nextBridge.onsandboxready = async () => {
+    if (bridge !== nextBridge) return
     await nextBridge.sendSandboxResourceReady({
       html: content.text,
       sandbox: 'allow-scripts allow-same-origin',
@@ -275,26 +276,37 @@ async function startSandbox(showResult, ref) {
     })
   }
   nextBridge.oninitialized = async () => {
+    if (bridge !== nextBridge) return
     await nextBridge.sendToolInput({ arguments: { ref } })
+    if (bridge !== nextBridge) return
     if (viewerResponseChoice.value === 'cancel-initial-result') {
       await nextBridge.sendToolCancelled({ reason: 'local test' })
-      showStatus('The local host cancelled the initial viewer result.')
+      if (bridge === nextBridge) showStatus('The local host cancelled the initial viewer result.')
       return
     }
     await nextBridge.sendToolResult(showResult)
-    showStatus('The committed board is displayed in the sandboxed viewer.')
+    if (bridge === nextBridge) showStatus('The committed board is displayed in the sandboxed viewer.')
   }
 
+  // A new bridge owns a new browsing context. The previous bridge has already
+  // completed teardown; queued messages from that frame cannot reach this one.
+  const nextFrame = proxyFrame.cloneNode(false)
+  nextFrame.removeAttribute('src')
+  proxyFrame.replaceWith(nextFrame)
+  proxyFrame = nextFrame
+
+  // The proxy announces readiness from its module, before iframe load is
+  // guaranteed to fire. Install the SDK transport before starting navigation.
+  const proxyTransport = new PostMessageTransport(nextFrame.contentWindow, nextFrame.contentWindow)
+  await nextBridge.connect(proxyTransport)
   viewerShell.hidden = false
   const cspQuery = encodeURIComponent(JSON.stringify(resourceCsp.resourceDomains))
   const loaded = new Promise((resolve, reject) => {
-    proxyFrame.addEventListener('load', resolve, { once: true })
-    proxyFrame.addEventListener('error', reject, { once: true })
+    nextFrame.addEventListener('load', resolve, { once: true })
+    nextFrame.addEventListener('error', reject, { once: true })
   })
-  proxyFrame.src = `${VIEWER_ORIGIN}/mcp/proxy.html?domains=${cspQuery}`
+  nextFrame.src = `${VIEWER_ORIGIN}/mcp/proxy.html?domains=${cspQuery}`
   await loaded
-  const proxyTransport = new PostMessageTransport(proxyFrame.contentWindow, proxyFrame.contentWindow)
-  await nextBridge.connect(proxyTransport)
 }
 
 async function createQuadraticBoard() {
@@ -330,11 +342,12 @@ async function createQuadraticBoard() {
     if (shown.isError || !shown.structuredContent?.document || !shown.structuredContent?.version) {
       throw new Error('show_failed')
     }
+    // Only the initialization callback owns the final viewer status.
+    showStatus(`Quadratic board created at committed version ${committed.version}. Loading the viewer…`)
     await startSandbox(shown, created.ref)
     themeChoice.disabled = false
     displayChoice.disabled = false
     modifyButton.disabled = !currentFormulaId
-    showStatus(`Quadratic board created at committed version ${committed.version}.`)
   } catch {
     showStatus('The local MCP workflow failed. Check that the local Worker and viewer proxy are running.', true)
     viewerShell.hidden = true
