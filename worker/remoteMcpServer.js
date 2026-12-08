@@ -201,7 +201,7 @@ async function loadViewerHtml(env, origin, viewerOrigin, analyticsEnabled) {
 }
 
 /** Create the official SDK server used by each stateless Worker request. */
-export function createRemoteMcpServer(env, requestUrl, recordViewerEvent = null) {
+export function createRemoteMcpServer(env, requestUrl, { recordViewerEvent, recordCommittedOperation } = {}) {
   const server = new McpServer({ name: 'MathBoard Remote MCP', version: '1.15.0' })
   const origin = new URL(requestUrl).origin
   const viewerOrigin = env.MCP_VIEWER_ORIGIN ? new URL(env.MCP_VIEWER_ORIGIN).origin : origin
@@ -273,7 +273,7 @@ export function createRemoteMcpServer(env, requestUrl, recordViewerEvent = null)
     _meta: modelTool(),
   }, runTool(async ({ ref, expectedVersion: version, specs }) => {
     const outcome = await mutateWorkingBoard(env.BOARD_SHARES, ref, version,
-      { method: 'createMany', params: { specs } })
+      { method: 'createMany', params: { specs } }, recordCommittedOperation)
     return toolSuccess({ objects: outcome.result, version: outcome.version, changed: outcome.changed },
       `Created ${outcome.result.length} semantic objects at committed version ${outcome.version}.`)
   }))
@@ -286,7 +286,7 @@ export function createRemoteMcpServer(env, requestUrl, recordViewerEvent = null)
     _meta: modelTool(),
   }, runTool(async ({ ref, expectedVersion: version, objectId, patch }) => {
     const outcome = await mutateWorkingBoard(env.BOARD_SHARES, ref, version,
-      { method: 'update', params: { id: objectId, patch } })
+      { method: 'update', params: { id: objectId, patch } }, recordCommittedOperation)
     return toolSuccess({ object: outcome.result, version: outcome.version, changed: outcome.changed },
       `Updated semantic object ${objectId} at committed version ${outcome.version}.`)
   }))
@@ -299,7 +299,7 @@ export function createRemoteMcpServer(env, requestUrl, recordViewerEvent = null)
     _meta: modelTool(),
   }, runTool(async ({ ref, expectedVersion: version, objectId }) => {
     const outcome = await mutateWorkingBoard(env.BOARD_SHARES, ref, version,
-      { method: 'delete', params: { id: objectId } })
+      { method: 'delete', params: { id: objectId } }, recordCommittedOperation)
     return toolSuccess({ deletedId: outcome.result.id, version: outcome.version, changed: outcome.changed },
       `Deleted semantic object ${objectId} at committed version ${outcome.version}.`)
   }))
