@@ -17,6 +17,8 @@ The viewer is returned through `resources/read` as `ui://mathboard/board.html`, 
 | `MCP_PILOT_TOKEN` | Wrangler secret; 32–128 URL-safe characters. Required for MCP requests. Never include it in vars, URLs, viewer assets, screenshots or logs. |
 | `BOARD_SHARES` | Private pilot bucket; stores working documents in `mcp-boards/` and independently encrypted immutable shares in `boards/`. |
 | `MCP_RATE_LIMITER` | Independent request budget; verify namespace ID uniqueness and tune against measured pilot usage. |
+| `MCP_ANALYTICS_ENABLED` | Exact string `true` enables viewer telemetry on the canonical MCP origin, independently of ingress. Default `false`. |
+| `MCP_ANALYTICS_RATE_LIMITER` | Separate per-location analytics budget (120/minute, namespace 24019); verify allocation before activation. |
 
 Disabled requests return 404, incomplete enabled configuration returns 503, wrong host/Origin returns 403, missing or incorrect Bearer token returns 401. The endpoint retains the 128 KiB request bound, 512 KiB response bound, 480 KiB working-document limit, conditional R2 writes, and no-store protocol responses. The viewer assets are intentionally public when the pilot is enabled; they contain no board data or secrets.
 
@@ -51,6 +53,16 @@ The static Bearer gate is only a restricted pilot tool for compatible clients; i
 The plot renderer creates a module Web Worker from a first-party URL (`src/plots/PlotComputation.js`). Local tests use a first-party proxy origin, unlike external host sandbox origins. CORS on scripts and fonts does not make cross-origin Worker creation safe or supported. MCP Apps has an open [worker-src proposal](https://github.com/modelcontextprotocol/ext-apps/issues/566); verify actual ChatGPT/Claude sandbox origin, worker CSP, dynamic import, MathJax/font loads, cancellation and open-link handling. Do not weaken the sandbox or move unbounded parsing onto the UI thread to force it to work. A renderer packaging change may be required if the host cannot instantiate the worker.
 
 Verify privacy, logs/observability settings (including provider/host logs), rate limits, R2 expiry and cost abuse, concurrent mutations, exact-version handoff and synthetic end-to-end rendering in external hosts. Keep the PR draft and public ingress disabled until the separate gates are satisfied. The Worker and delegated AI host can access plaintext during tool processing; this is not end-to-end encryption against either.
+
+## Analytics gate (default off)
+
+Remote viewer analytics uses an app-only `mathboard_record_viewer_event` tool over the existing authenticated MCP transport. The Worker advertises it and marks the resource HTML only when collection is enabled, on the exact canonical origin, with a limiter and request execution context. Local harnesses and synthetic deployments cannot send. The tool has an external side effect, not read-only; verify host approval UX and policy before enabling it. App-only visibility is not authorization. The Worker additionally drops requests exposing DNT or GPC; the viewer checks exposed browser DNT/GPC/offline signals. Missing signals are not consent.
+
+The viewer sends only closed event categories and a coarse self-reported host category; no board reference, URL, contents, error text, host version or identity. The Worker stamps `runtime=mcp`, `surface=viewer`, `interaction_channel=mcp` and package version, then uses a fixed Simple Analytics endpoint/dataset with a synthetic path, generic UA and `unique=false`. At most four deliveries per isolate; separate rate budget; three-second provider timeout, no redirects, retries, persistence or payload logs. Delivery is best effort; the tool acknowledgement is not proof of provider ingestion. No automatic server-side authoring events are sent: end-user privacy context is unresolved.
+
+Native MCP uses the existing desktop transport and retains its existing committed-effect events. New adoption/read/library signals use the trusted accepted broker reply, not HTTP receipt. Share snapshots carry fixed R2 source metadata and an optional categorical download header; successful standalone imports record `share_source=mcp` only after stripping the share key. Native and editor events retain their existing production gates; the remote flag does not disable those independent transports.
+
+Before enabling collection, verify host names, event tool availability and non-disruptive approval behavior, DNT/GPC behavior, lawful basis/ePrivacy, disclosure, provider terms and retention, actual event ingestion and dashboard filters, and rate-limit namespace allocation. Do not send synthetic production analytics. Review live deployment and authentication gates separately. Roll back remote collection with `MCP_ANALYTICS_ENABLED=false`, without disabling MCP ingress.
 
 ## References
 
