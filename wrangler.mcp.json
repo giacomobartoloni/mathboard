@@ -1,0 +1,48 @@
+{
+  "name": "mathboard-mcp",
+  "main": "worker/mcp.js",
+  "compatibility_date": "2026-02-13",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "mcp.mathboard.app",
+      "custom_domain": true
+    }
+  ],
+  "vars": {
+    "MCP_ENABLED": "false",
+    "MCP_SERVER_ORIGIN": "https://mcp.mathboard.app",
+    "MCP_VIEWER_ORIGIN": "https://mcp.mathboard.app",
+    "MATHBOARD_APP_ORIGIN": ""
+  },
+  "assets": {
+    "directory": "./dist-mcp",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "r2_buckets": [
+    {
+      "binding": "BOARD_SHARES",
+      "bucket_name": "mathboard-mcp-pilot"
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "MCP_RATE_LIMITER",
+      "namespace_id": "24018",
+      "simple": {
+        "limit": 120,
+        "period": 60
+      }
+    }
+  ],
+  "observability": {
+    "enabled": false
+  }
+}
