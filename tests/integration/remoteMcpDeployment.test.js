@@ -46,6 +46,7 @@ async function authenticatedFetch(worker, input, init) {
 test('the candidate Wrangler configuration defaults to disabled, including matching static assets', async () => {
   const config = JSON.parse(await readFile(candidateConfig, 'utf8'))
   assert.equal(config.vars.MCP_ENABLED, 'false')
+  assert.equal(config.vars.MCP_ANALYTICS_ENABLED, 'false')
   assert.equal(config.vars.MATHBOARD_APP_ORIGIN, '')
   assert.equal(Object.hasOwn(config.vars, 'MCP_PILOT_TOKEN'), false)
   assert.equal(config.assets.run_worker_first, true)
@@ -129,8 +130,11 @@ test('the enabled synthetic pilot gates MCP and publishes to the paired editor o
       await client.connect(new StreamableHTTPClientTransport(new URL(endpoint), {
         fetch: (input, init) => authenticatedFetch(worker, input, init),
       }))
+      const tools = await client.listTools()
+      assert.equal(tools.tools.some(tool => tool.name === 'mathboard_record_viewer_event'), false)
       const read = await client.readResource({ uri: 'ui://mathboard/board.html' })
       assert.ok(read.contents[0].text.includes('<base href="' + mcpOrigin + '/">'))
+      assert.doesNotMatch(read.contents[0].text, /mathboard-mcp-analytics/)
       assert.deepEqual(read.contents[0]._meta.ui.csp.resourceDomains, [mcpOrigin])
       assert.deepEqual(read.contents[0]._meta.ui.csp.baseUriDomains, [mcpOrigin])
 
@@ -165,6 +169,7 @@ test('the enabled synthetic pilot gates MCP and publishes to the paired editor o
         SHARE_RATE_LIMITER: env.MCP_RATE_LIMITER,
       })
       assert.equal(share.status, 200)
+      assert.equal(share.headers.get('X-MathBoard-Share-Source'), 'mcp')
       const document = await decryptSharedBoard(new Uint8Array(await share.arrayBuffer()), key)
       assert.equal(document.objects[0].latex, 'x^2-4=0')
     } finally {
