@@ -46,7 +46,7 @@ async function boundedRequest(request) {
   return new Request(request, { body })
 }
 
-export async function handleMcpRequest(request, env, options) {
+export async function handleMcpRequest(request, env, options, recordViewerEvent = null) {
   const limiter = env.MCP_RATE_LIMITER
   if (!limiter) return new Response('Unavailable', { status: 503, headers: { 'Cache-Control': 'no-store' } })
   const { success } = await limiter.limit({ key: request.headers.get('CF-Connecting-IP') || 'local' })
@@ -60,7 +60,7 @@ export async function handleMcpRequest(request, env, options) {
     })
   }
   const handler = createMcpHandler(
-    () => createRemoteMcpServer(env, request.url),
+    () => createRemoteMcpServer(env, request.url, recordViewerEvent),
     options,
   )
   const response = await handler.fetch(bounded)
