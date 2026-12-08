@@ -910,10 +910,22 @@ test('host cancellation ends the initial load and Refresh recovers through the r
 
 test('replacing the local viewer tears down the old Vue view and keeps one publication handler', async ({ page }) => {
   const stages = []
+  const recordStage = stage => {
+    if (stages.length < 100) stages.push(stage)
+  }
   page.on('console', message => {
     const match = /^MathBoard local MCP lifecycle: ([a-z-]{1,48})$/.exec(message.text())
-    if (match && stages.length < 100) stages.push(match[1])
+    if (match) recordStage(match[1])
   })
+  page.on('response', response => {
+    const url = new URL(response.url())
+    const method = response.request().method()
+    if (url.origin === hostOrigin && url.pathname === '/mcp'
+      && ['GET', 'POST'].includes(method) && response.status() >= 400) {
+      recordStage(`mcp-${method.toLowerCase()}-${response.status()}`)
+    }
+  })
+  page.on('pageerror', () => recordStage('browser-page-error'))
   try {
     let teardownCount = 0
     await page.exposeFunction('reportMathBoardViewerUnmount', () => { teardownCount += 1 })
