@@ -17,7 +17,8 @@
     "MCP_ENABLED": "false",
     "MCP_SERVER_ORIGIN": "https://mcp.mathboard.app",
     "MCP_VIEWER_ORIGIN": "https://mcp.mathboard.app",
-    "MATHBOARD_APP_ORIGIN": ""
+    "MATHBOARD_APP_ORIGIN": "",
+    "MCP_ANALYTICS_ENABLED": "false"
   },
   "assets": {
     "directory": "./dist-mcp",
@@ -37,6 +38,14 @@
     {
       "name": "MCP_RATE_LIMITER",
       "namespace_id": "24018",
+      "simple": {
+        "limit": 120,
+        "period": 60
+      }
+    },
+    {
+      "name": "MCP_ANALYTICS_RATE_LIMITER",
+      "namespace_id": "24019",
       "simple": {
         "limit": 120,
         "period": 60
