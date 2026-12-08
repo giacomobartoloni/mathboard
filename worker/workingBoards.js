@@ -119,7 +119,7 @@ export async function publishWorkingBoard(bucket, ref, expectedVersion) {
   assertAvailable(stored)
   const id = newShareId()
   const publication = { id, key }
-  const metadata = { sourceBoardId: ref.id, sourceVersion: expectedVersion }
+  const metadata = { sourceBoardId: ref.id, sourceVersion: expectedVersion, shareSource: 'mcp' }
   try {
     const share = await storeShareCiphertext(bucket, bytes, { id, metadata })
     return { ...share, key }
