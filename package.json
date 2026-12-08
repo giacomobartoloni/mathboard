@@ -11,6 +11,7 @@
     "version:set": "node tools/set-version.mjs",
     "dev:agent": "vite --mode agent --host 127.0.0.1 --port 5173 --strictPort",
     "build:app": "vite build",
+    "build:mcp": "vite build --mode mcp --outDir dist-mcp",
     "build:mcp-local": "vite build --mode mcp-local --outDir dist-mcp-local",
     "build:seo": "node tools/build-seo.mjs",
     "build": "npm run build:app && npm run build:seo",
