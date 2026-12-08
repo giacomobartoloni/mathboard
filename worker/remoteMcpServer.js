@@ -11,6 +11,7 @@ import {
   RESOURCE_MIME_TYPE,
 } from '@modelcontextprotocol/ext-apps/server'
 import { z } from 'zod'
+import { validateViewerEvent } from '../src/analytics/mcp.js'
 import { BOARD_CONTROLLER_ERROR_CODES as C } from '../src/board/BoardControllerError.js'
 import { PLOT_COLORS } from '../src/plots/plotSpec.js'
 import {
@@ -192,15 +193,15 @@ function modelTool() {
   return { ui: { visibility: ['model'] } }
 }
 
-async function loadViewerHtml(env, origin, viewerOrigin) {
+async function loadViewerHtml(env, origin, viewerOrigin, analyticsEnabled) {
   const response = await env.ASSETS.fetch(new Request(`${origin}/mcp/viewer.html`))
   if (!response.ok) throw Object.assign(new Error('viewer_unavailable'), { code: 'storage_unavailable' })
   const html = await response.text()
-  return html.replace(/<head([^>]*)>/i, `<head$1><base href="${viewerOrigin}/">`)
+  return html.replace(/<head([^>]*)>/i, `<head$1><base href="${viewerOrigin}/">${analyticsEnabled ? '<meta name="mathboard-mcp-analytics" content="enabled">' : ''}`)
 }
 
 /** Create the official SDK server used by each stateless Worker request. */
-export function createRemoteMcpServer(env, requestUrl) {
+export function createRemoteMcpServer(env, requestUrl, recordViewerEvent = null) {
   const server = new McpServer({ name: 'MathBoard Remote MCP', version: '1.15.0' })
   const origin = new URL(requestUrl).origin
   const viewerOrigin = env.MCP_VIEWER_ORIGIN ? new URL(env.MCP_VIEWER_ORIGIN).origin : origin
@@ -213,10 +214,32 @@ export function createRemoteMcpServer(env, requestUrl) {
     contents: [{
       uri: uri.href,
       mimeType: RESOURCE_MIME_TYPE,
-      text: await loadViewerHtml(env, origin, viewerOrigin),
+      text: await loadViewerHtml(env, origin, viewerOrigin, Boolean(recordViewerEvent)),
       _meta: { ui: { csp: { resourceDomains: [viewerOrigin], baseUriDomains: [viewerOrigin] } } },
     }],
   }))
+
+  if (recordViewerEvent) {
+    registerAppTool(server, 'mathboard_record_viewer_event', {
+      title: 'Record a MathBoard usage event',
+      description: 'Send a categorical product usage event to MathBoard analytics. No board data or user identifiers.',
+      inputSchema: z.object({
+        event: z.enum(['mcp_viewer_opened', 'mcp_viewer_render_failed', 'mcp_viewer_refreshed',
+          'mcp_viewer_action', 'mcp_open_editor_requested', 'mcp_open_editor_result']),
+        host: z.enum(['chatgpt', 'claude', 'other', 'unknown']),
+        phase: z.enum(['initial', 'refresh']).optional(),
+        outcome: z.enum(['success', 'failure', 'accepted', 'failed']).optional(),
+        action: z.enum(['fit', 'theme', 'fullscreen']).optional(),
+      }).strict(),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      _meta: appOnly(),
+    }, async input => {
+      const event = validateViewerEvent(input)
+      if (!event) return toolError('invalid_arguments', 'Invalid usage event.')
+      try { recordViewerEvent(event) } catch { /* Best effort only. */ }
+      return toolSuccess({ accepted: true }, 'Usage event accepted for best-effort delivery.')
+    })
+  }
 
   registerAppTool(server, 'mathboard_help', {
     title: 'MathBoard help',
