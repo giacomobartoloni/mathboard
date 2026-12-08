@@ -899,6 +899,7 @@ test('host cancellation ends the initial load and Refresh recovers through the r
   const proxy = page.frameLocator('iframe[title="MathBoard MCP sandbox"]')
   const viewer = proxy.frameLocator('iframe[title="MathBoard board viewer"]')
   await expect(viewer.getByRole('alert')).toContainText('host cancelled loading this board')
+  await expect(page.getByRole('status').filter({ hasText: 'The local host cancelled the initial viewer result.' })).toBeVisible()
   await expect(viewer.getByRole('button', { name: 'Open in MathBoard' })).toBeDisabled()
   await expect(viewer.getByRole('button', { name: 'Refresh' })).toBeEnabled()
   await viewer.getByRole('button', { name: 'Refresh' }).click()
@@ -919,6 +920,8 @@ test('replacing the local viewer tears down the old Vue view and keeps one publi
 
   await createButton.click()
   await expect(viewer.getByRole('img', { name: 'Quadratic equations rendered board' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'committed board is displayed' }))
+    .toContainText('in the sandboxed viewer')
   await viewer.getByRole('main').evaluate(element => {
     const observer = new MutationObserver(() => {
       if (element.isConnected) return
