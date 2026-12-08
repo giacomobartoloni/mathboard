@@ -360,3 +360,36 @@ test('two concurrent writers cannot both commit; expired working documents canno
   await assert.rejects(mutateWorkingBoard(bucket, created.ref, state.version, create(rect)), { code: 'board_expired' })
   await assert.rejects(publishWorkingBoard(bucket, created.ref, state.version), { code: 'board_expired' })
 })
+
+
+test('working-board semantic effects are reported only after confirmed writes', async () => {
+  const bucket = fakeBucket()
+  const created = await createWorkingBoard(bucket, 'Synthetic board')
+  const effects = []
+  const record = effect => effects.push({ effect, writes: bucket.writes })
+  const mutate = (version, cmd, observer = record) => mutateWorkingBoard(bucket, created.ref, version, cmd, observer)
+  const first = await mutate(created.version, command('createMany', { specs: [rect, formula, plot] }))
+  const [, f, p] = first.result
+  assert.deepEqual(effects, [{ effect: { kind: 'create', objectKinds: ['shape', 'formula', 'plot'] }, writes: 2 }])
+  await assert.rejects(mutate(created.version, create(rect)), { code: 'board_conflict' })
+  await assert.rejects(mutate(first.version, create({ ...rect, width: 0 })))
+  const same = await mutate(first.version, update(f.id, { latex: f.latex }))
+  assert.equal(same.changed, false)
+  const moved = await mutate(first.version, update(f.id, { left: f.left + 10 }))
+  const edited = await mutate(moved.version, update(f.id, { latex: 'x=9' }))
+  const plotted = await mutate(edited.version, update(p.id, { latex: 'x^3' }))
+  const deleted = await mutate(plotted.version, command('delete', { id: p.id }))
+  assert.deepEqual(effects, [
+    { effect: { kind: 'create', objectKinds: ['shape', 'formula', 'plot'] }, writes: 2 },
+    { effect: { kind: 'formula_edit' }, writes: 4 },
+    { effect: { kind: 'plot_edit' }, writes: 5 },
+    { effect: { kind: 'delete', objectKinds: ['plot'] }, writes: 6 },
+  ])
+  const after = await mutate(deleted.version, create(rect), () => { throw new Error('analytics failure') })
+  assert.equal(after.changed, true)
+  assert.equal((await readWorkingBoard(bucket, created.ref)).version, after.version)
+  const put = bucket.put.bind(bucket)
+  bucket.put = async (...args) => { await put(...args); throw new Error('lost acknowledgement') }
+  await assert.rejects(mutate(after.version, create(formula)), { code: 'execution_unknown' })
+  assert.equal(effects.length, 4)
+})
