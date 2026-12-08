@@ -1,6 +1,6 @@
 {
   "name": "mathboard-mcp-pilot-test",
-  "main": "../../worker/mcp.js",
+  "main": "./mcpPilotWorker.js",
   "compatibility_date": "2026-02-13",
   "compatibility_flags": [
     "nodejs_compat"
