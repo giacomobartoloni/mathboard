@@ -69,16 +69,19 @@ const tauriBuildOptions = tauriPlatform
     }
   : {}
 
-const mcpLocalBuildOptions = mode => mode === 'mcp-local'
+const mcpBuildOptions = mode => mode === 'mcp-local' || mode === 'mcp'
   ? {
+      ...(mode === 'mcp' ? { publicDir: false } : {}),
       build: {
         ...tauriBuildOptions.build,
         rollupOptions: {
           input: {
-            main: fileURLToPath(new URL('./index.html', import.meta.url)),
             'mcp/viewer': fileURLToPath(new URL('./mcp/viewer.html', import.meta.url)),
-            'mcp/dev-host': fileURLToPath(new URL('./mcp/dev-host.html', import.meta.url)),
-            'mcp/proxy': fileURLToPath(new URL('./mcp/proxy.html', import.meta.url)),
+            ...(mode === 'mcp-local' ? {
+              main: fileURLToPath(new URL('./index.html', import.meta.url)),
+              'mcp/dev-host': fileURLToPath(new URL('./mcp/dev-host.html', import.meta.url)),
+              'mcp/proxy': fileURLToPath(new URL('./mcp/proxy.html', import.meta.url)),
+            } : {}),
           },
         },
       },
@@ -88,7 +91,7 @@ const mcpLocalBuildOptions = mode => mode === 'mcp-local'
 export default defineConfig(({ mode }) => ({
   plugins: [
     vue(),
-    ...(mode === 'mcp-local' ? [mcpSdkConsoleRedactionPlugin()] : []),
+    ...(['mcp-local', 'mcp'].includes(mode) ? [mcpSdkConsoleRedactionPlugin()] : []),
     ...(mode === 'e2e' ? [e2eEntryPlugin()] : []),
     ...(mode === 'agent' ? [localAgentModePlugin()] : []),
   ],
@@ -110,5 +113,5 @@ export default defineConfig(({ mode }) => ({
   },
   envPrefix: ['VITE_', 'TAURI_ENV_*'],
   ...tauriBuildOptions,
-  ...mcpLocalBuildOptions(mode),
+  ...mcpBuildOptions(mode),
 }))
