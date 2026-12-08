@@ -348,3 +348,34 @@ Undo/redo continue as `undo_used` / `redo_used` only — they must not re-emit `
 ## Ownership
 
 All Simple Analytics interaction goes through this module. Do not call `window.sa_event` or inject the CDN script elsewhere in the app.
+
+
+## MCP product analytics (Native and Remote Apps)
+
+Native MCP retains existing committed `object_created`, `object_deleted`,
+`formula_edited`, and `plot_edited` events with
+`runtime=desktop` and `interaction_channel=mcp`. The bridge adds
+`mcp_local_used` once per live main-WebView bridge, after an actual bounded
+success reply is accepted by the native broker for an MCP-granted request.
+It also records `mcp_local_action` for successful observe, measure, screenshot
+and library commands using closed action categories. This measures accepted
+executions, not changed state, client delivery, unique people or connections.
+No discovery, denied, expired, oversized, revoked, generic native or failed
+requests count. Existing human engagement/milestones are unchanged.
+The existing desktop transport now also honors exposed GPC.
+
+Remote MCP Apps uses `src/analytics/mcp.js` and the viewer bridge; no browser
+provider script. A first successful render (once per mounted view), terminal
+render failure, explicit refresh outcome, fit/theme/fullscreen intent and
+open-editor intent/host-link outcome are the new signals. Automatic fits,
+pan streams, zoom streams and cancelled/stale renders do not emit events.
+A dedicated app-only tool is registered only for the enabled canonical
+remote deployment. See [deployment runbook](../../docs/remote-mcp-deployment.md).
+Host category is best effort, not authenticated identity.
+
+Newly published remote snapshots have fixed server-owned `shareSource=mcp`
+metadata. After successful independent editor import and removal of the key
+from the URL, the existing `board_share_opened` event may include
+`share_source=mcp`. A forwarded share still has its original provenance;
+these aggregate counts are not individual conversion paths. Ordinary share
+payloads remain unchanged. No new persistent analytics identifiers.
