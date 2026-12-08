@@ -29,7 +29,8 @@
   "r2_buckets": [
     {
       "binding": "BOARD_SHARES",
-      "bucket_name": "mathboard-mcp-pilot"
+      "bucket_name": "mathboard-mcp-pilot",
+      "remote": false
     }
   ],
   "ratelimits": [
@@ -44,5 +45,6 @@
   ],
   "observability": {
     "enabled": false
-  }
+  },
+  "send_metrics": false
 }
