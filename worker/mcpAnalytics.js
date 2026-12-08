@@ -19,34 +19,38 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import packageInfo from '../package.json' with { type: 'json' }
 import { validateViewerEvent } from '../src/analytics/mcp.js'
+import { createBoardOperationAnalytics } from '../src/board/analytics/BoardOperationAnalytics.js'
 
 const ENDPOINT = 'https://queue.simpleanalyticscdn.com/events'
 const MAX_ACTIVE = 4
 let active = 0
 
-export function buildMcpAnalyticsPayload(input) {
-  const validated = validateViewerEvent(input)
-  if (!validated) return null
-  const { event, ...fields } = validated
+function buildPayload(event, fields, surface) {
   return {
     type: 'event', hostname: 'mathboard.app', path: '/mcp',
     event, ua: 'MathBoardMCP/1.0 (+https://mathboard.app/)', unique: false,
     metadata: {
       ...fields, runtime: 'mcp', interaction_channel: 'mcp',
-      surface: 'viewer', app_version: packageInfo.version,
+      surface, app_version: packageInfo.version,
     },
   }
 }
 
-export function createMcpAnalytics(env, request, ctx, { fetchEvent = fetch } = {}) {
+export function buildMcpAnalyticsPayload(input) {
+  const validated = validateViewerEvent(input)
+  if (!validated) return null
+  const { event, ...fields } = validated
+  return buildPayload(event, fields, 'viewer')
+}
+
+function createSender(env, request, ctx, enabled, fetchEvent) {
   // Only the admitted remote production origin can opt in. Local fixtures remain dark.
-  if (env.MCP_ANALYTICS_ENABLED !== 'true' || env.MCP_ENABLED !== 'true'
+  if (!enabled || env.MCP_ENABLED !== 'true'
     || new URL(request.url).origin !== 'https://mcp.mathboard.app'
     || !env.MCP_ANALYTICS_RATE_LIMITER || typeof ctx?.waitUntil !== 'function'
     || request.headers.get('DNT') === '1' || request.headers.get('Sec-GPC') === '1') return null
 
-  return input => {
-    const payload = buildMcpAnalyticsPayload(input)
+  return payload => {
     if (!payload || active >= MAX_ACTIVE) return
     active += 1
     const deliver = async () => {
@@ -69,4 +73,21 @@ export function createMcpAnalytics(env, request, ctx, { fetchEvent = fetch } = {
     const delivery = deliver()
     try { ctx.waitUntil(delivery) } catch { /* Delivery is best effort. */ }
   }
+}
+
+
+export function createMcpAnalytics(env, request, ctx, { fetchEvent = fetch } = {}) {
+  const send = createSender(env, request, ctx, env.MCP_ANALYTICS_ENABLED === 'true', fetchEvent)
+  return send ? input => send(buildMcpAnalyticsPayload(input)) : null
+}
+
+// Server events come exclusively from the trusted post-commit domain callback.
+// Reuse the same effect-to-event mapping as the native/editor runtime.
+export function createMcpOperationAnalytics(env, request, ctx, { fetchEvent = fetch } = {}) {
+  const send = createSender(env, request, ctx, env.MCP_SERVER_ANALYTICS_ENABLED === 'true', fetchEvent)
+  if (!send) return null
+  const analytics = createBoardOperationAnalytics({
+    trackEvent: (event, metadata) => send(buildPayload(event, metadata, 'server')),
+  })
+  return effect => analytics.record(effect, { interactionChannel: 'mcp' })
 }
