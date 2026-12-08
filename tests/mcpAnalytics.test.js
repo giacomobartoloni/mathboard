@@ -22,7 +22,7 @@ import assert from 'node:assert/strict'
 import { ANALYTICS_EVENTS as E } from '../src/analytics/events.js'
 import { analyticsPrivacyBlocked, classifyMcpHost, createLocalMcpAnalytics,
   createViewerAnalytics, validateViewerEvent } from '../src/analytics/mcp.js'
-import { buildMcpAnalyticsPayload, createMcpAnalytics } from '../worker/mcpAnalytics.js'
+import { buildMcpAnalyticsPayload, createMcpAnalytics, createMcpOperationAnalytics } from '../worker/mcpAnalytics.js'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const opened = { event: E.MCP_VIEWER_OPENED, host: 'chatgpt' }
@@ -115,7 +115,7 @@ test('Worker sender is default-off, production-only, bounded and never forwards 
   const deliveries = []
   const pending = []
   const env = { MCP_ENABLED: 'true', MCP_ANALYTICS_ENABLED: 'true',
-    MCP_ANALYTICS_RATE_LIMITER: { limit: async ({ key }) => { assert.equal(key, 'viewer'); return { success: true } } } }
+    MCP_ANALYTICS_RATE_LIMITER: { limit: async ({ key }) => { assert.equal(key, 'events'); return { success: true } } } }
   const ctx = { waitUntil: promise => pending.push(promise) }
   const options = { fetchEvent: async (url, init) => {
     deliveries.push({ url, init })
@@ -142,4 +142,44 @@ test('Worker sender is default-off, production-only, bounded and never forwards 
   blocked(opened)
   await Promise.all(pending)
   assert.equal(deliveries.length, 4)
+})
+
+
+test('server mutations reuse semantic taxonomy and have an independent default-off gate', async () => {
+  const events = []
+  const pending = []
+  const request = new Request('https://mcp.mathboard.app/mcp', { headers: {
+    'User-Agent': 'private host', Authorization: 'Bearer fixture-only',
+  } })
+  const env = { MCP_ENABLED: 'true', MCP_ANALYTICS_ENABLED: 'true',
+    MCP_ANALYTICS_RATE_LIMITER: { limit: async ({ key }) => {
+      assert.equal(key, 'events')
+      return { success: true }
+    } } }
+  const ctx = { waitUntil: promise => pending.push(promise) }
+  const options = { fetchEvent: async (_url, init) => {
+    events.push(JSON.parse(init.body))
+    return new Response(null, { status: 204 })
+  } }
+  assert.equal(createMcpOperationAnalytics(env, request, ctx, options), null)
+  const enabled = { ...env, MCP_ANALYTICS_ENABLED: 'false', MCP_SERVER_ANALYTICS_ENABLED: 'true' }
+  assert.equal(createMcpAnalytics(enabled, request, ctx, options), null)
+  assert.equal(createMcpOperationAnalytics(enabled, new Request(request.url, { headers: { DNT: '1' } }), ctx, options), null)
+  assert.equal(createMcpOperationAnalytics(enabled, new Request(request.url, { headers: { 'Sec-GPC': '1' } }), ctx, options), null)
+  assert.equal(createMcpOperationAnalytics(enabled, new Request('https://mcp.mathboard.test/mcp'), ctx, options), null)
+  const record = createMcpOperationAnalytics(enabled, request, ctx, options)
+  record({ kind: 'create', objectKinds: ['formula', 'plot'], title: 'private' })
+  record({ kind: 'delete', objectKinds: ['plot'] })
+  record({ kind: 'formula_edit', latex: 'private' })
+  record({ kind: 'plot_edit', boardId: 'private' })
+  record({ kind: 'update' })
+  await Promise.all(pending)
+  assert.deepEqual(events.map(event => event.event), [E.OBJECT_CREATED, E.OBJECT_DELETED, E.FORMULA_EDITED, E.PLOT_EDITED])
+  const common = { runtime: 'mcp', interaction_channel: 'mcp', surface: 'server', app_version: events[0].metadata.app_version }
+  assert.deepEqual(events[0].metadata, { ...common, object_type: 'mixed' })
+  assert.deepEqual(events[1].metadata, { ...common, selection_count: 1, object_type: 'plot',
+    path_count: 0, shape_count: 0, text_count: 0, formula_count: 0, plot_count: 1, group_count: 0, unknown_count: 0 })
+  assert.deepEqual(events[2].metadata, common)
+  assert.deepEqual(events[3].metadata, common)
+  assert.doesNotMatch(JSON.stringify(events), /private|fixture-only|boardId|latex/)
 })
