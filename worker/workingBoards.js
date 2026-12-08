@@ -91,7 +91,7 @@ export async function readWorkingBoard(bucket, ref) {
   return { document, version: stored.etag }
 }
 
-export async function mutateWorkingBoard(bucket, ref, expectedVersion, command) {
+export async function mutateWorkingBoard(bucket, ref, expectedVersion, command, onCommittedOperation) {
   if (command?.method === 'observe') fail('invalid_command')
   const { document, stored, key } = await load(bucket, ref)
   assertVersion(expectedVersion, stored.etag)
@@ -108,6 +108,9 @@ export async function mutateWorkingBoard(bucket, ref, expectedVersion, command) 
     customMetadata: { expiresAt: stored.customMetadata.expiresAt },
     httpMetadata: { contentType: 'application/octet-stream' },
   })
+  if (outcome.effect && onCommittedOperation) {
+    try { onCommittedOperation(outcome.effect) } catch { /* Telemetry cannot undo a confirmed commit. */ }
+  }
   return { result: outcome.result, version, changed: true }
 }
 
