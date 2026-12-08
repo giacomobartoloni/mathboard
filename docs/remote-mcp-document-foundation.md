@@ -1,6 +1,6 @@
 # MathBoard Remote MCP Apps local implementation
 
-Status: experimental, local-only, not publicly enabled.
+Status: experimental, not publicly enabled. A separate disabled deployment candidate is described in [Remote MCP deployment](remote-mcp-deployment.md); the existing standalone production configuration remains isolated.
 
 This document records the implementation that extends the original document-foundation work. The original source-level decisions and their provenance remain in the file history and in the MathBoard AgentWorklog. MathBoard stays local-first: the remote Worker is a delegated authoring service, and the MCP Apps frontend is a read-only viewer.
 
@@ -47,6 +47,10 @@ Changed documents are capped at 480 KiB of serialized UTF-8 JSON before encrypti
 ### Locally verified package set
 
 The generated npm lockfile currently resolves MCP TypeScript client `2.4.0`, server `2.4.0`, MCP Apps `2.0.4`, Cloudflare Agents `0.34.1`, Zod `4.6.7`, Wrangler `4.154.0`, and Vite `6.4.5`. This is the combination exercised by the local protocol, build and browser suites; it is not a claim of compatibility with every external MCP host. `npm ci` on the local Node `22.16.0` runtime reports non-fatal engine/optional-peer warnings from transitive packages, while the required suites pass.
+
+## Deployment preparation
+
+The remote deployment candidate is separate from the local workflow below. See [Remote MCP deployment](remote-mcp-deployment.md) for the pilot configuration, paired editor/storage requirement, private admission, CI checks and remaining external-host gates. No deployment or public activation is implied.
 
 ## Local development
 
