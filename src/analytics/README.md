@@ -373,6 +373,15 @@ A dedicated app-only tool is registered only for the enabled canonical
 remote deployment. See [deployment runbook](../../docs/remote-mcp-deployment.md).
 Host category is best effort, not authenticated identity.
 
+Remote authoring reuses the four existing semantic operation events through
+`BoardOperationAnalytics`, with `runtime=mcp`, `interaction_channel=mcp` and
+`surface=server`. The document executor returns categorical effects only;
+the R2 storage adapter reports them after confirmed conditional writes. No
+new mutation events, counters, host identity or human engagement metrics.
+No-op, rejected and uncertain writes are not counted. Viewer and server
+collection share the same bounded delivery budget but have separate default-off
+flags because server requests may not carry the end user's privacy preferences.
+
 Newly published remote snapshots have fixed server-owned `shareSource=mcp`
 metadata. After successful independent editor import and removal of the key
 from the URL, the existing `board_share_opened` event may include
