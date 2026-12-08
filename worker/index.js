@@ -125,8 +125,12 @@ export async function handleShareRequest(request, env) {
     }
     if (!stored) return json({ error: 'not_found' }, 404, corsHeaders)
     if (expired) return json({ error: 'expired' }, 410, corsHeaders)
+    const provenance = stored.customMetadata?.shareSource === 'mcp'
+      ? { 'X-MathBoard-Share-Source': 'mcp',
+        ...(allowedOrigin(origin, url) ? { 'Access-Control-Expose-Headers': 'X-MathBoard-Share-Source' } : {}) }
+      : {}
     return new Response(stored.body, { status: 200, headers: {
-      ...STATIC_HEADERS, ...corsHeaders, 'Content-Type': 'application/octet-stream',
+      ...STATIC_HEADERS, ...corsHeaders, ...provenance, 'Content-Type': 'application/octet-stream',
     } })
   }
   return json({ error: 'not_found' }, 404, corsHeaders)
