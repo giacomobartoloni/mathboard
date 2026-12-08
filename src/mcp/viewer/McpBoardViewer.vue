@@ -52,7 +52,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       @zoom-out="zoomBy(1 / 1.2)"
       @reset-zoom="resetZoom"
       @zoom-in="zoomBy(1.2)"
-      @fit="fitToBoard"
+      @fit="fitFromControl"
       @cycle-theme="cycleTheme"
       @toggle-fullscreen="toggleFullscreen"
     />
@@ -65,6 +65,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <script>
 import { markRaw } from 'vue'
+import { ANALYTICS_EVENTS as E } from '../../analytics/events.js'
 import { StaticCanvas } from 'fabric'
 import { BoardObjectPolicy } from '../../board/BoardObjectPolicy.js'
 import { materializeBoardDocument } from '../../board/persistence/materializeBoardDocument.js'
@@ -168,6 +169,7 @@ export default {
     async dispose() {
       if (this.destroyed) return
       this.destroyed = true
+      this.host.analytics?.dispose()
       this.invalidateRender()
       this.fullscreenGeneration += 1
       this.pendingHostDisplayMode = ''
@@ -253,6 +255,7 @@ export default {
     },
     async toggleFullscreen() {
       if (!this.fullscreenSupported || typeof this.host.requestDisplayMode !== 'function') return
+      this.recordAnalytics(E.MCP_VIEWER_ACTION, { action: 'fullscreen' })
       const mode = this.displayMode === 'fullscreen' ? 'inline' : 'fullscreen'
       const generation = ++this.fullscreenGeneration
       this.pendingHostDisplayMode = mode
@@ -345,6 +348,14 @@ export default {
         ? `The host cancelled loading this board. ${this.retainedFrameMessage()}`
         : 'The host cancelled loading this board. No board is currently displayed.', true)
     },
+    recordAnalytics(event, fields = {}) {
+      try { this.host.analytics?.record(event, fields) } catch { /* Best effort only. */ }
+    },
+    fitFromControl() {
+      if (!this.hasBoard) return
+      this.recordAnalytics(E.MCP_VIEWER_ACTION, { action: 'fit' })
+      this.fitToBoard()
+    },
     setStatus(message, isError = false) {
       this.status = message
       this.statusIsError = isError
@@ -354,7 +365,7 @@ export default {
         ? 'The last successfully rendered board is still displayed.'
         : 'Previous board data is retained, but a valid canvas frame is unavailable. Refresh to try again.'
     },
-    async renderDocument(rawDocument, version) {
+    async renderDocument(rawDocument, version, phase = 'initial') {
       if (this.destroyed) return
       const generation = this.invalidateRender()
       const controller = new AbortController()
@@ -433,6 +444,8 @@ export default {
         this.disposeObjects(previousState.objects)
         this.loading = false
         this.setStatus(prepared.objects.length ? '' : 'This board has no objects yet.')
+        this.recordAnalytics(E.MCP_VIEWER_OPENED)
+        if (phase === 'refresh') this.recordAnalytics(E.MCP_VIEWER_REFRESHED, { outcome: 'success' })
       } catch (error) {
         if (generation !== this.renderGeneration || this.destroyed) {
           if (prepared && !swapped) this.disposeObjects(prepared.objects)
@@ -467,6 +480,8 @@ export default {
           this.disposeObjects(prepared.objects)
         }
         this.loading = false
+        this.recordAnalytics(E.MCP_VIEWER_RENDER_FAILED, { phase })
+        if (phase === 'refresh') this.recordAnalytics(E.MCP_VIEWER_REFRESHED, { outcome: 'failure' })
         const rawCode = error?.cause?.code || error?.cause?.stage || error?.cause?.name || error?.code
         const code = typeof rawCode === 'string' ? rawCode.toLowerCase().replace(/[^a-z0-9_]/g, '_') : ''
         const category = /^[a-z][a-z0-9_]{0,48}$/.test(code) ? ` (${code})` : ''
@@ -609,6 +624,7 @@ export default {
       this.applyThemeToObjects()
     },
     cycleTheme() {
+      this.recordAnalytics(E.MCP_VIEWER_ACTION, { action: 'theme' })
       this.themeMode = 'manual'
       this.setTheme(cycleBoardTheme(this.themeName))
     },
@@ -644,6 +660,7 @@ export default {
         if (!requestIsCurrent()) return
         if (result.isError) {
           this.loading = false
+          this.recordAnalytics(E.MCP_VIEWER_REFRESHED, { outcome: 'failure' })
           const error = result.structuredContent?.error?.code
           if (error === 'board_expired') this.setStatus('This working board has expired.', true)
           else this.setStatus(`Refresh failed. ${this.retainedFrameMessage()}`, true)
@@ -651,10 +668,11 @@ export default {
         }
         const value = result.structuredContent
         if (!value?.document || typeof value.version !== 'string') throw new Error('invalid_response')
-        await this.renderDocument(value.document, value.version)
+        await this.renderDocument(value.document, value.version, 'refresh')
       } catch {
         if (!requestIsCurrent()) return
         this.loading = false
+        this.recordAnalytics(E.MCP_VIEWER_REFRESHED, { outcome: 'failure' })
         this.setStatus(this.hasBoard
           ? `Refresh failed. ${this.retainedFrameMessage()}`
           : 'The board could not be refreshed.', true)
@@ -663,6 +681,7 @@ export default {
     async openEditableCopy() {
       if (!this.canPublishDisplayedVersion() || this.publishing) return
       if (this.publicationUnknown && !this.publicationRecovery) return
+      if (!this.publicationUnknown) this.recordAnalytics(E.MCP_OPEN_EDITOR_REQUESTED)
       const generation = this.capabilityGeneration
       this.publishing = true
       try {
@@ -783,10 +802,12 @@ export default {
       try {
         const result = await this.host.app.openLink({ url: this.pendingShareUrl })
         if (!canOpen()) return
+        this.recordAnalytics(E.MCP_OPEN_EDITOR_RESULT, { outcome: result?.isError ? 'failed' : 'accepted' })
         if (result?.isError) this.setStatus('The share is ready, but the host blocked opening it. Activate Open editable copy to try again.')
         else this.setStatus('Opening the editable MathBoard copy…')
       } catch {
         if (!canOpen()) return
+        this.recordAnalytics(E.MCP_OPEN_EDITOR_RESULT, { outcome: 'failed' })
         this.setStatus('The share is ready, but the host could not open it. Activate Open editable copy to try again.')
       }
     },
