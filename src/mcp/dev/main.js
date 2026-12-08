@@ -165,13 +165,8 @@ async function closeSandbox() {
     throw error
   } finally {
     traceLifecycle('close-start')
-    try {
-      await previousBridge.close()
-      traceLifecycle('close-done')
-    } catch (error) {
-      traceLifecycle('close-failed')
-      throw error
-    }
+    await previousBridge.close()
+    traceLifecycle('close-done')
   }
 }
 
