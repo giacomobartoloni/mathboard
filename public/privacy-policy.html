@@ -122,9 +122,42 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             </p>
             <p>
                 Desktop analytics drops events while offline or when the WebView exposes
-                a Do Not Track value of <code>1</code> or <code>yes</code>. Some WebViews
+                a Do Not Track value of <code>1</code> or <code>yes</code>, or Global Privacy Control.
+                Some WebViews
                 may not expose an operating-system Do Not Track setting. Events are not
                 stored persistently or retried. Development builds do not send analytics.
+            </p>
+
+            <h3>2.3.1 MCP product analytics</h3>
+            <p>
+                When local MCP is used in the production desktop application, MathBoard
+                records categorical usage events through the existing desktop analytics
+                transport, including successful board operations, first accepted command
+                and categories of successful read or library commands. The local MCP
+                permission switch is not an analytics consent switch. The existing
+                desktop privacy controls apply.
+            </p>
+            <p>
+                Remote MCP Apps may, if separately enabled after review, send categorical
+                viewer events through the MathBoard MCP server to Simple Analytics.
+                These describe rendering, refresh, discrete controls and attempts to open
+                an editable copy, with app version and a coarse host category where available.
+                The viewer does not load a third-party analytics script and drops events
+                when exposed Do Not Track, Global Privacy Control or offline signals apply.
+                No board content, prompts, screenshots, decryption keys, board or conversation
+                identifiers, raw host information or user identifiers are included.
+                Missing privacy signals do not establish consent. Delivery is best effort,
+                with no persistent queue or retry.
+                An imported share originating from Remote MCP may carry a categorical
+                source in the existing successful import event, not an individual tracking ID.
+                The provider receives ordinary technical connection data from the sender.
+            </p>
+            <p>
+                MCP tool processing itself is separate from product analytics. A connected
+                AI assistant may process board content under its own privacy terms; local
+                MCP does not guarantee local processing by that assistant. Remote working
+                boards and immutable shares are encrypted at rest, but the remote server
+                and delegated AI host can access plaintext during authorized tool processing.
             </p>
 
             <h3>2.4 Optional encrypted board sharing</h3>
