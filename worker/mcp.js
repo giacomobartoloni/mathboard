@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { timingSafeEqual } from 'node:crypto'
 import { handleMcpRequest } from './mcpTransport.js'
-import { createMcpAnalytics } from './mcpAnalytics.js'
+import { createMcpAnalytics, createMcpOperationAnalytics } from './mcpAnalytics.js'
 
 const TOKEN = /^[A-Za-z0-9_-]{32,128}$/
 
@@ -56,7 +56,10 @@ export default {
         route: '/mcp',
         allowedHostnames: [hostname],
         allowedOriginHostnames: [hostname],
-      }, createMcpAnalytics(env, request, ctx))
+      }, {
+        recordViewerEvent: createMcpAnalytics(env, request, ctx),
+        recordCommittedOperation: createMcpOperationAnalytics(env, request, ctx),
+      })
     }
 
     // The host sandbox loads only public, credential-free viewer build assets.
