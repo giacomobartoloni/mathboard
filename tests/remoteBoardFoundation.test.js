@@ -286,7 +286,7 @@ test('publication reads back an immutable snapshot when R2 loses the successful 
   ), { code: 'invalid_publication_reference' })
   assert.equal(bucket.writes, 3)
   const published = bucket.entries.get('boards/' + share.id)
-  assert.deepEqual(Object.keys(published.customMetadata).sort(), ['expiresAt', 'sourceBoardId', 'sourceVersion'])
+  assert.deepEqual(Object.keys(published.customMetadata).sort(), ['expiresAt', 'shareSource', 'sourceBoardId', 'sourceVersion'])
   assert.equal(published.customMetadata.sourceBoardId, created.ref.id)
   assert.equal(published.customMetadata.sourceVersion, added.version)
 })
