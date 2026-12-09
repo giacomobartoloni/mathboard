@@ -45,6 +45,7 @@ function boardDocument(title) {
 function makeViewer() {
   const viewer = { ...component.data(), ...component.methods }
   const objects = []
+  viewer.services = { boardObjectPolicy: new BoardObjectPolicy() }
   viewer.boardRef = { id: 'A'.repeat(22), key: 'B'.repeat(43) }
   viewer.canvas = {
     backgroundColor: '#ffffff',
@@ -136,6 +137,28 @@ function withGridDocument(callback) {
     else delete globalThis.document
   }
 }
+
+test('refresh preserves the viewport for both unchanged and changed revisions of the same board', async () => {
+  const viewer = makeViewer()
+  let fits = 0
+  viewer.fitToBoard = () => { fits += 1 }
+  const first = boardDocument('First revision')
+  viewer.host = { app: { callServerTool: async () => ({ structuredContent: { document: first, version: 'R1' } }) } }
+
+  await viewer.renderDocument(first, 'R1')
+  const viewport = [2, 0, 0, 2, -60, 35]
+  viewer.canvas.setViewportTransform(viewport)
+  await viewer.refresh()
+  viewer.host.app.callServerTool = async () => ({
+    structuredContent: { document: boardDocument('Second revision'), version: 'R2' },
+  })
+  await viewer.refresh()
+
+  assert.equal(viewer.displayedVersion, 'R2')
+  assert.equal(viewer.title, 'Second revision')
+  assert.deepEqual(viewer.canvas.viewportTransform, viewport)
+  assert.equal(fits, 1)
+})
 
 test('board tool input keeps refresh unavailable until its first result arrives', () => {
   const viewer = makeViewer()
@@ -365,8 +388,7 @@ test('failed replacement and failed rollback block publication and links until a
   viewer.displayedVersion = 'R1'
   viewer.displayedBoardId = viewer.boardRef.id
   viewer.displayedFrameValid = true
-  viewer.pendingShareUrl = 'https://mathboard.test/#cached'
-  viewer.pendingShareVersion = 'R1'
+  viewer.publication = { status: 'ready', version: 'R1', url: 'https://mathboard.test/#cached' }
   viewer.host = {
     events: new EventTarget(),
     app: {
@@ -637,7 +659,9 @@ test('viewer theme changes preserve an AUTO rectangle with an explicitly absent 
   }).document
   const { objects: viewerObjects } = await materializeBoardDocument(document, { buildFormula: async () => null })
   const { objects: editorObjects } = await materializeBoardDocument(document, { buildFormula: async () => null })
-  const viewer = { ...component.data(), ...component.methods, themeName: 'dark', formulaRenderer: { syncInk() {} } }
+  const viewer = makeViewer()
+  viewer.themeName = 'dark'
+  viewer.services.formulaRenderer = { syncInk() {} }
   const canvas = { backgroundColor: '', renderAll() {} }
   withGridDocument(() => component.methods.applyThemeToObjects.call(viewer, canvas, viewerObjects))
 
@@ -651,11 +675,13 @@ test('viewer theme changes preserve an AUTO rectangle with an explicitly absent 
 })
 
 test('viewer and editor recolor formulas only when their semantic ink mode is AUTO', () => {
-  const viewer = { ...component.data(), ...component.methods, themeName: 'dark', formulaRenderer: { syncInk() {} } }
+  const viewer = makeViewer()
+  viewer.themeName = 'dark'
+  viewer.services.formulaRenderer = { syncInk() {} }
   const canvas = { backgroundColor: '', renderAll() {} }
   const viewerSync = []
   const editorSync = []
-  viewer.formulaRenderer.syncInk = formula => viewerSync.push(formula.mathboardInkMode)
+  viewer.services.formulaRenderer.syncInk = formula => viewerSync.push(formula.mathboardInkMode)
   const drawBoard = {
     _boardObjectPolicy: new BoardObjectPolicy(),
     _formulaRenderer: { syncInk: formula => editorSync.push(formula.mathboardInkMode) },
@@ -739,9 +765,7 @@ for (const outcome of ['success', 'unknown', 'rejection']) {
 
     assert.equal(viewer.publishing, true)
     assert.equal(viewer.status, currentStatus)
-    assert.equal(viewer.publicationUnknown, false)
-    assert.equal(viewer.publicationRecovery, null)
-    assert.equal(viewer.pendingShareUrl, '')
+    assert.deepEqual(viewer.publication, { status: 'idle' })
     assert.deepEqual(links, [])
     second.resolve({ isError: true, structuredContent: { error: { code: 'stale_version' } } })
     await current
@@ -767,14 +791,13 @@ test('same-capability refresh retains uncertain publication recovery without ope
   await viewer.onToolResult({ detail: { structuredContent: { document: boardDocument('New revision'), version: 'R2' } } })
   response.resolve(unknown)
   await pending
-  assert.equal(viewer.publicationUnknown, true)
-  assert.equal(viewer.publicationRecovery.expectedVersion, 'R1')
+  assert.equal(viewer.publication.status, 'unknown')
+  assert.equal(viewer.publication.recovery.expectedVersion, 'R1')
 
   await viewer.openEditableCopy()
   assert.equal(calls[1].name, 'mathboard_check_publication')
   assert.equal(calls[1].arguments.expectedVersion, 'R1')
-  assert.equal(viewer.publicationUnknown, false)
-  assert.equal(viewer.publicationRecovery, null)
+  assert.deepEqual(viewer.publication, { status: 'idle' })
   assert.match(viewer.status, /earlier displayed version/)
   assert.deepEqual(links, [])
 })
@@ -782,23 +805,21 @@ test('same-capability refresh retains uncertain publication recovery without ope
 test('late readback cannot restore a link or clear replacement publication state', async () => {
   const viewer = publicationViewer()
   const response = deferred()
-  viewer.publicationUnknown = true
-  viewer.publicationRecovery = unknownPublication(viewer).structuredContent.error.recovery
+  viewer.publication = { status: 'unknown', recovery: unknownPublication(viewer).structuredContent.error.recovery }
   viewer.host.app.callServerTool = () => response.promise
   const links = []
   viewer.host.app.openLink = async request => { links.push(request) }
   const pending = viewer.openEditableCopy()
   viewer.onToolInput({ detail: { arguments: { ref: { id: 'C'.repeat(22), key: 'D'.repeat(43) } } } })
   await viewer.onToolResult({ detail: { structuredContent: { document: boardDocument('Replacement'), version: 'R1' } } })
-  viewer.publicationUnknown = true
-  viewer.publicationRecovery = unknownPublication(viewer).structuredContent.error.recovery
-  const recovery = viewer.publicationRecovery
+  viewer.publication = { status: 'unknown', recovery: unknownPublication(viewer).structuredContent.error.recovery }
+  const recovery = viewer.publication.recovery
   const status = viewer.status
   response.resolve({ structuredContent: { published: true, shareUrl: 'https://mathboard.test/#old' } })
   await pending
 
-  assert.equal(viewer.publicationUnknown, true)
-  assert.equal(viewer.publicationRecovery, recovery)
+  assert.equal(viewer.publication.status, 'unknown')
+  assert.equal(viewer.publication.recovery, recovery)
   assert.equal(viewer.status, status)
   assert.deepEqual(links, [])
 })
@@ -838,6 +859,27 @@ test('publication and cached-link retry hold the busy state until openLink settl
   assert.equal(viewer.publishing, false)
 })
 
+test('host rejection keeps the copy fallback after a concurrent same-version refresh', async () => {
+  const viewer = publicationViewer()
+  const link = deferred()
+  const refresh = deferred()
+  viewer.host.app.callServerTool = ({ name }) => name === 'mathboard_publish_share'
+    ? Promise.resolve({ structuredContent: { shareUrl: 'https://mathboard.test/#share' } })
+    : refresh.promise
+  viewer.host.app.openLink = () => link.promise
+
+  const opening = viewer.openEditableCopy()
+  await Promise.resolve()
+  const refreshing = viewer.refresh()
+  link.resolve({ isError: true })
+  await opening
+  assert.match(viewer.status, /Refreshing/)
+  refresh.resolve({ structuredContent: { document: boardDocument('Revision one'), version: 'R1' } })
+  await refreshing
+
+  assert.equal(viewer.canCopyPublishedLink(), true)
+})
+
 test('a publication resolving during refresh is retained for retry but does not open while loading', async () => {
   const viewer = publicationViewer()
   const response = deferred()
@@ -848,7 +890,7 @@ test('a publication resolving during refresh is retained for retry but does not 
   viewer.loading = true
   response.resolve({ structuredContent: { shareUrl: 'https://mathboard.test/#share' } })
   await pending
-  assert.equal(viewer.pendingShareVersion, 'R1')
+  assert.equal(viewer.publication.version, 'R1')
   assert.deepEqual(links, [])
   viewer.loading = false
   await viewer.openEditableCopy()
@@ -881,7 +923,7 @@ test('viewer disposal invalidates publication, aborts the active render and disp
   assert.equal(controller.signal.aborted, true)
   assert.equal(viewer.canvas, null)
   assert.equal(viewer.status, status)
-  assert.equal(viewer.publicationUnknown, false)
+  assert.equal(viewer.publication.status, 'idle')
   assert.equal(disconnected, 1)
   assert.equal(disposed, 1)
 })

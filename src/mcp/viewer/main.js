@@ -12,6 +12,8 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import '../../styles/chromeTokens.css'
 import '@fontsource/satisfy/400.css'
+import { createMathBoardServices } from '../../core/createMathBoardServices.js'
+import { MATHBOARD_SERVICES } from '../../core/serviceKeys.js'
 import McpBoardViewer from './McpBoardViewer.vue'
 import { createViewerBridge } from './bridge.js'
 
@@ -27,6 +29,7 @@ const teardown = () => {
 
 const host = createViewerBridge(teardown)
 const viewer = createApp(McpBoardViewer, { host })
+viewer.provide(MATHBOARD_SERVICES, createMathBoardServices())
 viewer.component('font-awesome-icon', FontAwesomeIcon)
 const component = viewer.mount('#app')
 host.connect().catch(async () => {

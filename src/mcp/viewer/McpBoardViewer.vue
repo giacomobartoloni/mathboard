@@ -24,6 +24,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           :role="statusIsError ? 'alert' : 'status'" aria-live="polite">
           {{ status }}
         </p>
+        <input v-if="canCopyPublishedLink() && publication.manualCopy" ref="copyLink"
+          class="viewer__copy-link" aria-label="Editable copy link" :value="publication.url"
+          readonly @focus="$event.target.select()">
       </div>
       <div class="viewer__actions" role="group" aria-label="Board actions">
         <button type="button" class="viewer__refresh" aria-label="Refresh" title="Refresh"
@@ -32,10 +35,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         </button>
         <button type="button" class="viewer__primary" :aria-label="primaryActionLabel" :title="primaryActionLabel"
           :disabled="!canPublishDisplayedVersion() || publishing
-            || (publicationUnknown && !publicationRecovery)"
+            || (publication.status === 'unknown' && !publication.recovery)"
           @click="openEditableCopy">
           <font-awesome-icon aria-hidden="true" :icon="['fas', 'arrow-up-right-from-square']" />
         </button>
+        <button v-if="canCopyPublishedLink()" type="button" @click="copyPublishedLink">Copy link</button>
       </div>
     </header>
 
@@ -67,7 +71,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 import { markRaw } from 'vue'
 import { ANALYTICS_EVENTS as E } from '../../analytics/events.js'
 import { StaticCanvas } from 'fabric'
-import { BoardObjectPolicy } from '../../board/BoardObjectPolicy.js'
+import { MATHBOARD_SERVICES } from '../../core/serviceKeys.js'
 import { materializeBoardDocument } from '../../board/persistence/materializeBoardDocument.js'
 import { disposeMaterializedObject } from '../../board/objects/materialize.js'
 import { createBoardGridPattern } from '../../board/presentation/createBoardGridPattern.js'
@@ -76,14 +80,11 @@ import { BOARD_THEMES, cycleBoardTheme, normalizeBoardTheme, uiThemeForBoardThem
 import MathBoardWordmark from '../../components/MathBoardWordmark.vue'
 import ZoomPanel from '../../components/ZoomPanel.vue'
 import { buildFormulaFromSemanticSpec } from '../../formulas/buildFormulaFromSemanticSpec.js'
-import { MathJaxRuntime } from '../../formulas/MathJaxRuntime.js'
-import { MathJaxSvgFormulaRenderer } from '../../formulas/MathJaxSvgFormulaRenderer.js'
-
-const boardPolicy = new BoardObjectPolicy()
 
 export default {
   name: 'McpBoardViewer',
   components: { MathBoardWordmark, ZoomPanel },
+  inject: { services: { from: MATHBOARD_SERVICES } },
   props: {
     host: { type: Object, required: true },
   },
@@ -114,17 +115,13 @@ export default {
       publishing: false,
       status: '',
       statusIsError: false,
-      pendingShareUrl: '',
-      pendingShareVersion: '',
-      publicationRecovery: null,
-      publicationUnknown: false,
+      publication: { status: 'idle' },
       renderGeneration: 0,
       renderAbortController: null,
       capabilityGeneration: 0,
       resizeObserver: null,
       panState: null,
       destroyed: false,
-      formulaRenderer: null,
     }
   },
   computed: {
@@ -132,10 +129,10 @@ export default {
       return this.displayedVersion !== ''
     },
     primaryActionLabel() {
-      if (this.publicationUnknown) {
-        return this.publicationRecovery ? 'Check publication' : 'Publication status unavailable'
+      if (this.publication.status === 'unknown') {
+        return this.publication.recovery ? 'Check publication' : 'Publication status unavailable'
       }
-      return this.pendingShareUrl && this.pendingShareVersion === this.displayedVersion
+      return this.publishedLinkFor(this.displayedVersion)
         ? 'Open editable copy'
         : 'Open in MathBoard'
     },
@@ -144,7 +141,6 @@ export default {
     },
   },
   mounted() {
-    this.formulaRenderer = markRaw(new MathJaxSvgFormulaRenderer(new MathJaxRuntime()))
     this.canvas = markRaw(new StaticCanvas(this.$refs.boardCanvas, {
       selection: false,
       renderOnAddRemove: false,
@@ -312,10 +308,7 @@ export default {
         this.capabilityGeneration += 1
         this.publishing = false
         this.displayedBoardId = ''
-        this.pendingShareUrl = ''
-        this.pendingShareVersion = ''
-        this.publicationRecovery = null
-        this.publicationUnknown = false
+        this.publication = { status: 'idle' }
         this.setStatus('Loading the selected working board…')
       }
       this.invalidateRender()
@@ -375,7 +368,6 @@ export default {
       this.setStatus('Preparing committed board…')
       let prepared
       let previousState
-      let swapped = false
       try {
         prepared = await materializeBoardDocument(rawDocument, {
           beforeNode: () => signal.throwIfAborted(),
@@ -384,7 +376,7 @@ export default {
             return buildPlotObject(spec, { signal })
           },
           buildFormula: spec => buildFormulaFromSemanticSpec(spec, {
-            render: input => this.formulaRenderer.render(input),
+            render: input => this.services.formulaRenderer.render(input),
             defaultInk: BOARD_THEMES[this.themeName].defaultInk,
           }),
         })
@@ -399,48 +391,42 @@ export default {
           return
         }
 
-        previousState = {
-          objects: this.objects,
-          document: this.document,
-          title: this.title,
-          accessibleSummary: this.accessibleSummary,
-          displayedVersion: this.displayedVersion,
-          displayedBoardId: this.displayedBoardId,
-          displayedFrameValid: this.displayedFrameValid,
-          pendingShareUrl: this.pendingShareUrl,
-          pendingShareVersion: this.pendingShareVersion,
-          zoom: this.zoom,
-          translateX: this.translateX,
-          translateY: this.translateY,
-          viewportTransform: this.canvas.viewportTransform.slice(),
-          backgroundColor: this.canvas.backgroundColor,
-        }
-        swapped = true
-        this.displayedFrameValid = false
-        this.canvas.remove(...previousState.objects)
-        this.canvas.add(...prepared.objects)
-        this.objects = markRaw(prepared.objects)
-        this.applyThemeToObjects()
-        this.resizeCanvas()
-        this.fitToBoard()
-        this.canvas.renderAll()
-
-        this.document = prepared.document
-        this.displayedFrameValid = true
-        if (previousState.displayedVersion !== version && previousState.pendingShareVersion !== version) {
-          this.pendingShareUrl = ''
-          this.pendingShareVersion = ''
-        }
-        this.title = prepared.document.title || 'Untitled board'
-        this.accessibleSummary = prepared.document.objects.map(node => {
+        const { document } = prepared
+        const title = document.title || 'Untitled board'
+        const accessibleSummary = document.objects.map(node => {
           if (node.type === 'text') return node.text
           if (node.type === 'formula') return `Formula: ${node.latex}`
           if (node.type === 'plot') return `Plot: y = ${node.latex}`
           if (node.type === 'rect') return 'Rectangle'
           return node.type
         }).join('. ')
+        const boardId = this.boardRef?.id || ''
+        const preserveViewport = phase === 'refresh' && this.displayedBoardId === boardId
+          && Boolean(this.displayedVersion)
+        previousState = {
+          objects: this.objects,
+          zoom: this.zoom,
+          translateX: this.translateX,
+          translateY: this.translateY,
+          viewportTransform: this.canvas.viewportTransform.slice(),
+          backgroundColor: this.canvas.backgroundColor,
+        }
+        this.canvas.remove(...previousState.objects)
+        this.canvas.add(...prepared.objects)
+        if (!preserveViewport) this.fitToBoard(prepared.objects)
+        this.applyThemeToObjects(this.canvas, prepared.objects)
+        this.canvas.renderAll()
+
+        this.objects = markRaw(prepared.objects)
+        this.document = document
+        this.title = title
+        this.accessibleSummary = accessibleSummary
         this.displayedVersion = version
-        this.displayedBoardId = this.boardRef?.id || ''
+        this.displayedBoardId = boardId
+        this.displayedFrameValid = true
+        if (this.publication.status === 'ready' && this.publication.version !== version) {
+          this.publication = { status: 'idle' }
+        }
         this.disposeObjects(previousState.objects)
         this.loading = false
         this.setStatus(prepared.objects.length ? '' : 'This board has no objects yet.')
@@ -448,20 +434,11 @@ export default {
         if (phase === 'refresh') this.recordAnalytics(E.MCP_VIEWER_REFRESHED, { outcome: 'success' })
       } catch (error) {
         if (generation !== this.renderGeneration || this.destroyed) {
-          if (prepared && !swapped) this.disposeObjects(prepared.objects)
+          if (prepared && !previousState) this.disposeObjects(prepared.objects)
           return
         }
         let rollbackFailed = false
-        if (swapped && previousState) {
-          this.objects = previousState.objects
-          this.document = previousState.document
-          this.title = previousState.title
-          this.accessibleSummary = previousState.accessibleSummary
-          this.displayedVersion = previousState.displayedVersion
-          this.displayedBoardId = previousState.displayedBoardId
-          this.displayedFrameValid = previousState.displayedFrameValid
-          this.pendingShareUrl = previousState.pendingShareUrl
-          this.pendingShareVersion = previousState.pendingShareVersion
+        if (previousState) {
           this.zoom = previousState.zoom
           this.translateX = previousState.translateX
           this.translateY = previousState.translateY
@@ -509,6 +486,7 @@ export default {
       try {
         stagingCanvas.add(...objects)
         this.applyThemeToObjects(stagingCanvas, objects)
+        stagingCanvas.renderAll()
       } finally {
         try {
           stagingCanvas.remove(...objects)
@@ -528,8 +506,8 @@ export default {
       this.canvas.renderAll()
       if (this.hasBoard) this.fitToBoard()
     },
-    objectBounds() {
-      const bounds = this.objects.map(object => object.getBoundingRect())
+    objectBounds(objects = this.objects) {
+      const bounds = objects.map(object => object.getBoundingRect())
       if (!bounds.length) return null
       const left = Math.min(...bounds.map(box => box.left))
       const top = Math.min(...bounds.map(box => box.top))
@@ -542,9 +520,9 @@ export default {
       this.canvas.setViewportTransform([this.zoom, 0, 0, this.zoom, this.translateX || 0, this.translateY || 0])
       this.canvas.requestRenderAll()
     },
-    fitToBoard() {
+    fitToBoard(objects = this.objects) {
       if (!this.canvas) return
-      const bounds = this.objectBounds()
+      const bounds = this.objectBounds(objects)
       const width = this.canvas.getWidth()
       const height = this.canvas.getHeight()
       const viewport = this.$refs.viewport?.getBoundingClientRect()
@@ -622,6 +600,7 @@ export default {
       if (this.themeName === normalized && this.canvas) return
       this.themeName = normalized
       this.applyThemeToObjects()
+      this.canvas?.renderAll()
     },
     cycleTheme() {
       this.recordAnalytics(E.MCP_VIEWER_ACTION, { action: 'theme' })
@@ -634,13 +613,12 @@ export default {
       canvas.backgroundColor = createBoardGridPattern(theme)
       const update = object => {
         syncObjectAutoInk(object, theme, {
-          formulaRenderer: this.formulaRenderer,
-          objectPolicy: boardPolicy,
+          formulaRenderer: this.services.formulaRenderer,
+          objectPolicy: this.services.boardObjectPolicy,
         })
         object.getObjects?.().forEach(update)
       }
       objects.forEach(update)
-      canvas.renderAll()
     },
     async refresh() {
       if (this.destroyed || !this.boardRef || this.loading) return
@@ -678,16 +656,42 @@ export default {
           : 'The board could not be refreshed.', true)
       }
     },
+    publishedLinkFor(version) {
+      return this.publication.status === 'ready' && this.publication.version === version
+        ? this.publication
+        : null
+    },
+    canCopyPublishedLink() {
+      return this.canPublishDisplayedVersion() && !this.publishing
+        && Boolean(this.publishedLinkFor(this.displayedVersion)?.openFailed)
+    },
+    async copyPublishedLink() {
+      if (!this.canCopyPublishedLink()) return
+      const publication = this.publication
+      try {
+        await navigator.clipboard.writeText(publication.url)
+        if (this.publication === publication && this.canCopyPublishedLink()) {
+          this.setStatus('Editable copy link copied.')
+        }
+      } catch {
+        if (this.publication !== publication || !this.canCopyPublishedLink()) return
+        publication.manualCopy = true
+        this.setStatus('Select and copy the editable link to open it yourself.')
+        await this.$nextTick()
+        this.$refs.copyLink?.focus()
+      }
+    },
     async openEditableCopy() {
       if (!this.canPublishDisplayedVersion() || this.publishing) return
-      if (this.publicationUnknown && !this.publicationRecovery) return
-      if (!this.publicationUnknown) this.recordAnalytics(E.MCP_OPEN_EDITOR_REQUESTED)
+      const { status, recovery } = this.publication
+      if (status === 'unknown' && !recovery) return
+      if (status !== 'unknown') this.recordAnalytics(E.MCP_OPEN_EDITOR_REQUESTED)
       const generation = this.capabilityGeneration
       this.publishing = true
       try {
-        if (this.publicationUnknown) {
-          await this.checkPublication(generation)
-        } else if (this.pendingShareUrl && this.pendingShareVersion === this.displayedVersion) {
+        if (status === 'unknown') {
+          await this.checkPublication(generation, recovery)
+        } else if (this.publishedLinkFor(this.displayedVersion)) {
           await this.openPublishedShare(this.displayedVersion, generation)
         } else {
           await this.publishDisplayedVersion(generation)
@@ -717,14 +721,17 @@ export default {
           } else if (error?.code === 'unknown_execution_outcome') {
             const recovery = error.recovery
             const publication = recovery?.publication
-            this.publicationUnknown = true
+            this.publication = { status: 'unknown' }
             if (recovery?.sourceBoardId === requestRef.id && recovery?.expectedVersion === requestedVersion
               && /^[A-Za-z0-9_-]{22}$/.test(publication?.id || '')
               && /^[A-Za-z0-9_-]{43}$/.test(publication?.key || '')) {
-              this.publicationRecovery = {
-                sourceBoardId: recovery.sourceBoardId,
-                expectedVersion: recovery.expectedVersion,
-                publication: { id: publication.id, key: publication.key },
+              this.publication = {
+                status: 'unknown',
+                recovery: {
+                  sourceBoardId: recovery.sourceBoardId,
+                  expectedVersion: recovery.expectedVersion,
+                  publication: { id: publication.id, key: publication.key },
+                },
               }
               this.setStatus('The publication outcome is unknown. Check publication before retrying.', true)
             } else {
@@ -741,17 +748,15 @@ export default {
           this.setStatus('An immutable snapshot for an earlier displayed version was published. It was not opened.', true)
           return
         }
-        this.pendingShareUrl = shareUrl
-        this.pendingShareVersion = requestedVersion
+        this.publication = { status: 'ready', version: requestedVersion, url: shareUrl }
         await this.openPublishedShare(requestedVersion, generation)
       } catch {
         if (!this.publicationIsCurrent(generation)) return
-        this.publicationUnknown = true
+        this.publication = { status: 'unknown' }
         this.setStatus('The publication outcome is unknown. Do not retry until its status can be read back.', true)
       }
     },
-    async checkPublication(generation) {
-      const recovery = this.publicationRecovery
+    async checkPublication(generation, recovery) {
       this.setStatus('Reading back the immutable share before any retry…')
       try {
         const result = await this.host.app.callServerTool({
@@ -769,11 +774,9 @@ export default {
         }
         const value = result.structuredContent
         if (value?.published === true && typeof value.shareUrl === 'string') {
-          this.publicationRecovery = null
-          this.publicationUnknown = false
+          this.publication = { status: 'idle' }
           if (this.displayedVersion === recovery.expectedVersion) {
-            this.pendingShareUrl = value.shareUrl
-            this.pendingShareVersion = recovery.expectedVersion
+            this.publication = { status: 'ready', version: recovery.expectedVersion, url: value.shareUrl }
             await this.openPublishedShare(recovery.expectedVersion, generation)
           } else {
             this.setStatus('A share for an earlier displayed version was confirmed. It was not opened.', true)
@@ -781,8 +784,7 @@ export default {
           return
         }
         if (value?.published === false) {
-          this.publicationRecovery = null
-          this.publicationUnknown = false
+          this.publication = { status: 'idle' }
           this.setStatus(this.displayedVersion === recovery.expectedVersion
             ? 'No share was found. It is safe to retry this displayed version.'
             : 'No share was found for the earlier version. Publish the currently displayed version if needed.')
@@ -795,21 +797,25 @@ export default {
       }
     },
     async openPublishedShare(version, generation) {
-      const canOpen = () => this.publicationIsCurrent(generation) && this.canPublishDisplayedVersion()
-        && this.displayedVersion === version && this.pendingShareVersion === version
-        && Boolean(this.pendingShareUrl)
-      if (!canOpen()) return
+      const publication = this.publishedLinkFor(version)
+      const isCurrent = () => publication && this.publication === publication
+        && this.publicationIsCurrent(generation) && this.displayedVersion === version
+      if (!isCurrent() || !this.canPublishDisplayedVersion()) return
+      let failure
       try {
-        const result = await this.host.app.openLink({ url: this.pendingShareUrl })
-        if (!canOpen()) return
-        this.recordAnalytics(E.MCP_OPEN_EDITOR_RESULT, { outcome: result?.isError ? 'failed' : 'accepted' })
-        if (result?.isError) this.setStatus('The share is ready, but the host blocked opening it. Activate Open editable copy to try again.')
-        else this.setStatus('Opening the editable MathBoard copy…')
+        const result = await this.host.app.openLink({ url: publication.url })
+        if (result?.isError) failure = 'the host blocked opening it'
       } catch {
-        if (!canOpen()) return
-        this.recordAnalytics(E.MCP_OPEN_EDITOR_RESULT, { outcome: 'failed' })
-        this.setStatus('The share is ready, but the host could not open it. Activate Open editable copy to try again.')
+        failure = 'the host could not open it'
       }
+      if (!isCurrent()) return
+      publication.openFailed = Boolean(failure)
+      if (!failure) publication.manualCopy = false
+      this.recordAnalytics(E.MCP_OPEN_EDITOR_RESULT, { outcome: failure ? 'failed' : 'accepted' })
+      if (!this.canPublishDisplayedVersion()) return
+      this.setStatus(failure
+        ? `The share is ready, but ${failure}. Copy the link or try opening it again.`
+        : 'Opening the editable MathBoard copy…')
     },
   },
 }
@@ -848,6 +854,7 @@ button { font: inherit; }
 .viewer__sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .viewer__empty strong { color: var(--text-primary); }
 .viewer__actions { display: flex; flex: 0 0 auto; align-items: stretch; justify-content: flex-end; gap: 8px; pointer-events: auto; }
+.viewer__copy-link { width: min(28rem, 75vw); max-width: 100%; box-sizing: border-box; margin-top: 8px; padding: 8px; border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-primary); background: var(--surface-secondary); pointer-events: auto; }
 .viewer__actions button { min-height: 44px; padding: 8px 14px; border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-primary); background: var(--surface-secondary); box-shadow: var(--panel-shadow); cursor: pointer; }
 .viewer__actions button:hover:not(:disabled) { box-shadow: var(--panel-shadow), inset 0 0 0 1px var(--border-color); }
 .viewer__actions button:focus-visible { outline: 2px solid var(--selected-bg); outline-offset: 2px; }

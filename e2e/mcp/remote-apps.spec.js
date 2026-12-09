@@ -625,6 +625,19 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   await viewer.getByRole('button', { name: 'Open in MathBoard' }).click()
   await expect(viewer.getByRole('status')).toContainText('share is ready, but the host blocked opening it')
   await expect(viewer.getByRole('button', { name: 'Open editable copy' })).toBeVisible()
+  const copyLink = viewer.getByRole('button', { name: 'Copy link' })
+  await expect(copyLink).toBeVisible()
+  await copyLink.evaluate(button => {
+    Object.defineProperty(button.ownerDocument.defaultView.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async () => { throw new Error('injected_clipboard_denial') } },
+    })
+  })
+  await copyLink.click()
+  const shareField = viewer.getByRole('textbox', { name: 'Editable copy link' })
+  await expect(shareField).toBeFocused()
+  expect(await shareField.evaluate(field => field.selectionStart === 0
+    && field.selectionEnd === field.value.length && new URL(field.value).hash.startsWith('#b='))).toBe(true)
   expect(publishInvocations).toBe(2)
 
   await viewer.getByRole('button', { name: 'Refresh' }).click()
