@@ -14,11 +14,9 @@ import { decryptSharedBoard } from '../../src/share/boardShareCrypto.js'
 
 const candidateConfig = new URL('../../wrangler.mcp.json', import.meta.url)
 const fixtureConfig = new URL('./wrangler.mcp-pilot.json', import.meta.url)
+const previewConfig = new URL('./wrangler.mcp-preview.json', import.meta.url)
 const fixture = JSON.parse(await readFile(fixtureConfig, 'utf8'))
-const mcpOrigin = fixture.vars.MCP_SERVER_ORIGIN
-const editorOrigin = fixture.vars.MATHBOARD_APP_ORIGIN
-const token = fixture.vars.MCP_PILOT_TOKEN
-const endpoint = mcpOrigin + '/mcp'
+const previewFixture = JSON.parse(await readFile(previewConfig, 'utf8'))
 
 async function withWorker(configPath, callback) {
   const harness = createTestHarness({ root: process.cwd(), workers: [{ configPath }] })
@@ -30,7 +28,7 @@ async function withWorker(configPath, callback) {
   }
 }
 
-async function authenticatedFetch(worker, input, init) {
+async function authenticatedFetch(worker, token, input, init) {
   // All SDK requests are routed to isolated local workerd, not the public Internet.
   const request = new Request(input, init)
   const headers = new Headers(request.headers)
@@ -52,7 +50,22 @@ test('the candidate Wrangler configuration defaults to disabled, including match
   assert.equal(Object.hasOwn(config.vars, 'MCP_PILOT_TOKEN'), false)
   assert.equal(config.assets.run_worker_first, true)
   assert.equal(config.workers_dev, false)
-  assert.equal(config.preview_urls, false)
+  assert.equal(config.preview_urls, true)
+  assert.equal(config.previews.vars.MCP_ENABLED, 'true')
+  assert.equal(config.previews.vars.MCP_PREVIEW_MODE, 'true')
+  assert.equal(config.previews.vars.MCP_ANALYTICS_ENABLED, 'false')
+  assert.equal(config.previews.vars.MCP_SERVER_ANALYTICS_ENABLED, 'false')
+  assert.equal(Object.hasOwn(config.previews.vars, 'MCP_PILOT_TOKEN'), false)
+  assert.equal(Object.hasOwn(config.previews.vars, 'MCP_PREVIEW_ORIGIN'), false)
+  assert.equal(config.previews.observability.enabled, false)
+  assert.equal(config.previews.r2_buckets[0].remote, false)
+  const editor = JSON.parse(await readFile(new URL('../../wrangler.json', import.meta.url), 'utf8'))
+  assert.equal(config.previews.r2_buckets[0].bucket_name, editor.previews.r2_buckets[0].bucket_name)
+  assert.notEqual(config.previews.r2_buckets[0].bucket_name, editor.r2_buckets[0].bucket_name)
+  assert.notEqual(config.previews.r2_buckets[0].bucket_name, config.r2_buckets[0].bucket_name)
+  const productionNamespaces = [...editor.ratelimits, ...editor.previews.ratelimits, ...config.ratelimits]
+    .map(binding => binding.namespace_id)
+  assert.ok(config.previews.ratelimits.every(binding => !productionNamespaces.includes(binding.namespace_id)))
   assert.equal(config.observability.enabled, false)
   assert.equal(config.r2_buckets[0].remote, false)
   assert.notEqual(config.r2_buckets[0].bucket_name, 'mathboard-board-shares')
@@ -77,104 +90,129 @@ test('the deployment build contains only viewer HTML and first-party assets', as
   assert.doesNotMatch(html, /dev-host|proxy\.html|\/src\/mcp\/viewer/)
 })
 
-test('the enabled synthetic pilot gates MCP and publishes to the paired editor origin', async () => {
-  await withWorker(fixtureConfig, async worker => {
-    const missing = await worker.fetch(endpoint, { method: 'POST' })
-    assert.equal(missing.status, 401)
-    assert.match(missing.headers.get('WWW-Authenticate'), /^Bearer/)
-    assert.equal(missing.headers.get('Access-Control-Allow-Origin'), null)
+for (const deployment of [
+  { name: 'pilot', config: fixtureConfig, vars: fixture.vars,
+    mcpOrigin: fixture.vars.MCP_SERVER_ORIGIN, editorOrigin: fixture.vars.MATHBOARD_APP_ORIGIN },
+  { name: 'Preview', config: previewConfig, vars: previewFixture.vars,
+    mcpOrigin: 'https://feature-preview-mathboard-mcp.synthetic-account.workers.dev',
+    editorOrigin: 'https://feature-preview-mathboard.synthetic-account.workers.dev' },
+]) {
+  test(`the enabled synthetic ${deployment.name} gates MCP and publishes to the paired editor origin`, async () => {
+    const { mcpOrigin, editorOrigin } = deployment
+    const token = deployment.vars.MCP_PILOT_TOKEN
+    const endpoint = mcpOrigin + '/mcp'
+    await withWorker(deployment.config, async worker => {
+      const missing = await worker.fetch(endpoint, { method: 'POST' })
+      assert.equal(missing.status, 401)
+      assert.match(missing.headers.get('WWW-Authenticate'), /^Bearer/)
+      assert.equal(missing.headers.get('Access-Control-Allow-Origin'), null)
 
-    const wrong = await worker.fetch(endpoint, {
-      method: 'POST', headers: { Authorization: 'Bearer ' + 'x'.repeat(token.length) },
-    })
-    assert.equal(wrong.status, 401)
+      const wrong = await worker.fetch(endpoint, {
+        method: 'POST', headers: { Authorization: 'Bearer ' + 'x'.repeat(token.length) },
+      })
+      assert.equal(wrong.status, 401)
 
-    const foreign = await worker.fetch(endpoint, {
-      method: 'POST', headers: { Authorization: 'Bearer ' + token, Origin: 'https://other.example' },
-    })
-    assert.equal(foreign.status, 403)
+      const foreign = await worker.fetch(endpoint, {
+        method: 'POST', headers: { Authorization: 'Bearer ' + token, Origin: 'https://other.example' },
+      })
+      assert.equal(foreign.status, 403)
 
-    const alternate = await worker.fetch('https://other.example/mcp', {
-      method: 'POST', headers: { Authorization: 'Bearer ' + token },
-    })
-    assert.equal(alternate.status, 403)
+      const alternate = await worker.fetch('https://other.example/mcp', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + token },
+      })
+      assert.equal(alternate.status, 403)
 
-    for (const path of ['/', '/mcp/dev-host.html', '/mcp/proxy.html', '/api/shares']) {
-      assert.equal((await worker.fetch(mcpOrigin + path)).status, 404)
-    }
-    const asset = await worker.fetch(mcpOrigin + '/mcp/viewer.html', {
-      headers: { Origin: 'null' },
-    })
-    assert.equal(asset.status, 200)
-    assert.equal(asset.headers.get('Access-Control-Allow-Origin'), '*')
-    assert.equal(asset.headers.get('Access-Control-Allow-Credentials'), null)
-    const html = await asset.text()
-    const modulePath = /src="(\/assets\/[^"]+\.js)"/.exec(html)?.[1]
-    assert.ok(modulePath)
-    const moduleResponse = await worker.fetch(mcpOrigin + modulePath, { headers: { Origin: 'null' } })
-    assert.equal(moduleResponse.status, 200)
-    assert.equal(moduleResponse.headers.get('Access-Control-Allow-Origin'), '*')
-    await moduleResponse.body.cancel()
-    assert.equal((await worker.fetch(mcpOrigin + modulePath, { method: 'POST' })).status, 405)
-
-    const oversized = await authenticatedFetch(worker, endpoint, {
-      method: 'POST', body: 'x'.repeat(140 * 1024),
-    })
-    assert.equal(oversized.status, 413)
-
-    const client = new Client({ name: 'Isolated pilot test', version: '1.0.0' }, {
-      capabilities: {
-        extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } },
-      },
-    })
-    try {
-      await client.connect(new StreamableHTTPClientTransport(new URL(endpoint), {
-        fetch: (input, init) => authenticatedFetch(worker, input, init),
-      }))
-      const tools = await client.listTools()
-      assert.equal(tools.tools.some(tool => tool.name === 'mathboard_record_viewer_event'), false)
-      const read = await client.readResource({ uri: 'ui://mathboard/board.html' })
-      assert.ok(read.contents[0].text.includes('<base href="' + mcpOrigin + '/">'))
-      assert.doesNotMatch(read.contents[0].text, /mathboard-mcp-analytics/)
-      assert.deepEqual(read.contents[0]._meta.ui.csp.resourceDomains, [mcpOrigin])
-      assert.deepEqual(read.contents[0]._meta.ui.csp.baseUriDomains, [mcpOrigin])
-
-      const call = async (name, args) => {
-        const result = await client.callTool({ name, arguments: args })
-        assert.equal(result.isError, undefined)
-        return result.structuredContent
+      if (deployment.name === 'Preview') {
+        for (const origin of [
+          'https://mcp.mathboard.app',
+          'https://other-mathboard-mcp.synthetic-account.workers.dev',
+          'https://feature-preview-mathboard-mcp.other-account.workers.dev',
+          editorOrigin,
+        ]) {
+          assert.equal((await worker.fetch(origin + '/mcp', {
+            method: 'POST', headers: { Authorization: 'Bearer ' + token },
+          })).status, 403)
+          assert.equal((await worker.fetch(origin + '/mcp/viewer.html')).status, 403)
+        }
       }
-      const created = await call('mathboard_boards_create', { title: 'Synthetic pilot board' })
-      const committed = await call('mathboard_create_many', {
-        ref: created.ref, expectedVersion: created.version,
-        specs: [{ type: 'formula', latex: 'x^2-4=0' }],
-      })
-      const published = await call('mathboard_publish_share', {
-        ref: created.ref, expectedVersion: committed.version,
-      })
-      const link = new URL(published.shareUrl)
-      assert.equal(link.origin, editorOrigin)
-      assert.equal(link.pathname, '/')
-      const [id, key] = link.hash.slice(3).split(',')
-      const recovered = await call('mathboard_check_publication', {
-        sourceBoardId: created.ref.id, expectedVersion: committed.version,
-        publication: { id, key },
-      })
-      assert.equal(recovered.published, true)
-      assert.equal(recovered.shareUrl, published.shareUrl)
 
-      // Exercise the existing editor share API against the same isolated R2 binding.
-      const env = await worker.getEnv()
-      const share = await handleShareRequest(new Request(editorOrigin + '/api/shares/' + id), {
-        BOARD_SHARES: env.BOARD_SHARES,
-        SHARE_RATE_LIMITER: env.MCP_RATE_LIMITER,
+      for (const path of ['/', '/mcp/dev-host.html', '/mcp/proxy.html', '/api/shares']) {
+        assert.equal((await worker.fetch(mcpOrigin + path)).status, 404)
+      }
+      const asset = await worker.fetch(mcpOrigin + '/mcp/viewer.html', {
+        headers: { Origin: 'null' },
       })
-      assert.equal(share.status, 200)
-      assert.equal(share.headers.get('X-MathBoard-Share-Source'), 'mcp')
-      const document = await decryptSharedBoard(new Uint8Array(await share.arrayBuffer()), key)
-      assert.equal(document.objects[0].latex, 'x^2-4=0')
-    } finally {
-      await client.close()
-    }
+      assert.equal(asset.status, 200)
+      assert.equal(asset.headers.get('Access-Control-Allow-Origin'), '*')
+      assert.equal(asset.headers.get('Access-Control-Allow-Credentials'), null)
+      const html = await asset.text()
+      const modulePath = /src="(\/assets\/[^"]+\.js)"/.exec(html)?.[1]
+      assert.ok(modulePath)
+      const moduleResponse = await worker.fetch(mcpOrigin + modulePath, { headers: { Origin: 'null' } })
+      assert.equal(moduleResponse.status, 200)
+      assert.equal(moduleResponse.headers.get('Access-Control-Allow-Origin'), '*')
+      await moduleResponse.body.cancel()
+      assert.equal((await worker.fetch(mcpOrigin + modulePath, { method: 'POST' })).status, 405)
+
+      const oversized = await authenticatedFetch(worker, token, endpoint, {
+        method: 'POST', body: 'x'.repeat(140 * 1024),
+      })
+      assert.equal(oversized.status, 413)
+
+      const client = new Client({ name: 'Isolated pilot test', version: '1.0.0' }, {
+        capabilities: {
+          extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } },
+        },
+      })
+      try {
+        await client.connect(new StreamableHTTPClientTransport(new URL(endpoint), {
+          fetch: (input, init) => authenticatedFetch(worker, token, input, init),
+        }))
+        const tools = await client.listTools()
+        assert.equal(tools.tools.some(tool => tool.name === 'mathboard_record_viewer_event'), false)
+        const read = await client.readResource({ uri: 'ui://mathboard/board.html' })
+        assert.ok(read.contents[0].text.includes('<base href="' + mcpOrigin + '/">'))
+        assert.doesNotMatch(read.contents[0].text, /mathboard-mcp-analytics/)
+        assert.deepEqual(read.contents[0]._meta.ui.csp.resourceDomains, [mcpOrigin])
+        assert.deepEqual(read.contents[0]._meta.ui.csp.baseUriDomains, [mcpOrigin])
+
+        const call = async (name, args) => {
+          const result = await client.callTool({ name, arguments: args })
+          assert.equal(result.isError, undefined)
+          return result.structuredContent
+        }
+        const created = await call('mathboard_boards_create', { title: 'Synthetic pilot board' })
+        const committed = await call('mathboard_create_many', {
+          ref: created.ref, expectedVersion: created.version,
+          specs: [{ type: 'formula', latex: 'x^2-4=0' }],
+        })
+        const published = await call('mathboard_publish_share', {
+          ref: created.ref, expectedVersion: committed.version,
+        })
+        const link = new URL(published.shareUrl)
+        assert.equal(link.origin, editorOrigin)
+        assert.equal(link.pathname, '/')
+        const [id, key] = link.hash.slice(3).split(',')
+        const recovered = await call('mathboard_check_publication', {
+          sourceBoardId: created.ref.id, expectedVersion: committed.version,
+          publication: { id, key },
+        })
+        assert.equal(recovered.published, true)
+        assert.equal(recovered.shareUrl, published.shareUrl)
+
+        // Exercise the existing editor share API against the same isolated R2 binding.
+        const env = await worker.getEnv()
+        const share = await handleShareRequest(new Request(editorOrigin + '/api/shares/' + id), {
+          BOARD_SHARES: env.BOARD_SHARES,
+          SHARE_RATE_LIMITER: env.MCP_RATE_LIMITER,
+        })
+        assert.equal(share.status, 200)
+        assert.equal(share.headers.get('X-MathBoard-Share-Source'), 'mcp')
+        const document = await decryptSharedBoard(new Uint8Array(await share.arrayBuffer()), key)
+        assert.equal(document.objects[0].latex, 'x^2-4=0')
+      } finally {
+        await client.close()
+      }
+    })
   })
-})
+}
