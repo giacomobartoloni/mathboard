@@ -35,6 +35,8 @@ async function viewportTransform(page) {
 test('board views use icon-only tabs with accessible tooltips and a right-aligned Trash', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('canvas.upper-canvas')).toBeVisible()
+  const app = page.locator('#app[data-theme]')
+  await expect(app).toHaveCSS('--surface-secondary', '#ffffff')
   await page.getByRole('button', { name: 'Open Board library' }).click()
 
   const tabs = page.getByRole('group', { name: 'Board views' })

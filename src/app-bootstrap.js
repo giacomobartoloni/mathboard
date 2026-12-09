@@ -19,6 +19,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { createApp } from 'vue'
 import App from './App.vue'
+import './styles/chromeTokens.css'
 import { initializeAnalytics } from './analytics/index.js'
 import { createMathBoardServices } from './core/createMathBoardServices.js'
 import { MATHBOARD_SERVICES } from './core/serviceKeys.js'
