@@ -21,6 +21,29 @@ function httpsOrigin(value) {
   }
 }
 
+// A Preview is pinned to its operator-configured stable workers.dev origin.
+// The sibling editor must use the same Preview name and account subdomain.
+function deploymentOrigins(env) {
+  if (env.MCP_PREVIEW_MODE === 'true') {
+    const serverOrigin = httpsOrigin(env.MCP_PREVIEW_ORIGIN)
+    const match = /^https:\/\/([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)-mathboard-mcp\.([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.workers\.dev$/.exec(serverOrigin || '')
+    if (!match) return null
+    const [, previewName, account] = match
+    return {
+      serverOrigin,
+      viewerOrigin: serverOrigin,
+      appOrigin: `https://${previewName}-mathboard.${account}.workers.dev`,
+      preview: true,
+    }
+  }
+
+  const serverOrigin = httpsOrigin(env.MCP_SERVER_ORIGIN)
+  const viewerOrigin = httpsOrigin(env.MCP_VIEWER_ORIGIN)
+  const appOrigin = httpsOrigin(env.MATHBOARD_APP_ORIGIN)
+  if (!serverOrigin || viewerOrigin !== serverOrigin || !appOrigin || appOrigin === serverOrigin) return null
+  return { serverOrigin, viewerOrigin, appOrigin, preview: false }
+}
+
 function response(status, headers = {}) {
   return new Response(null, { status, headers: { 'Cache-Control': 'no-store', ...headers } })
 }
@@ -35,13 +58,11 @@ function authorized(request, token) {
 export default {
   async fetch(request, env, ctx) {
     if (env.MCP_ENABLED !== 'true') return response(404)
-    const serverOrigin = httpsOrigin(env.MCP_SERVER_ORIGIN)
-    const viewerOrigin = httpsOrigin(env.MCP_VIEWER_ORIGIN)
-    const appOrigin = httpsOrigin(env.MATHBOARD_APP_ORIGIN)
-    if (!serverOrigin || viewerOrigin !== serverOrigin || !appOrigin || appOrigin === serverOrigin
-      || typeof env.MCP_PILOT_TOKEN !== 'string' || !TOKEN.test(env.MCP_PILOT_TOKEN)
+    const origins = deploymentOrigins(env)
+    if (!origins || typeof env.MCP_PILOT_TOKEN !== 'string' || !TOKEN.test(env.MCP_PILOT_TOKEN)
       || !env.BOARD_SHARES || !env.MCP_RATE_LIMITER || !env.ASSETS) return response(503)
 
+    const { serverOrigin, viewerOrigin, appOrigin, preview } = origins
     const url = new URL(request.url)
     if (url.origin !== serverOrigin) return response(403)
 
@@ -52,11 +73,13 @@ export default {
         return response(401, { 'WWW-Authenticate': 'Bearer realm="MathBoard MCP pilot"' })
       }
       const hostname = new URL(serverOrigin).hostname
-      return handleMcpRequest(request, env, {
+      // Propagate only validated origins to resource CSP and share publication.
+      const serverEnv = { ...env, MCP_VIEWER_ORIGIN: viewerOrigin, MATHBOARD_APP_ORIGIN: appOrigin }
+      return handleMcpRequest(request, serverEnv, {
         route: '/mcp',
         allowedHostnames: [hostname],
         allowedOriginHostnames: [hostname],
-      }, {
+      }, preview ? {} : {
         recordViewerEvent: createMcpAnalytics(env, request, ctx),
         recordCommittedOperation: createMcpOperationAnalytics(env, request, ctx),
       })
