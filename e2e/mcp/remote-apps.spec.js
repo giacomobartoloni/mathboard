@@ -913,10 +913,6 @@ test('replacing the local viewer tears down the old Vue view and keeps one publi
   const recordStage = stage => {
     if (stages.length < 100) stages.push(stage)
   }
-  page.on('console', message => {
-    const match = /^MathBoard local MCP lifecycle: ([a-z-]{1,48})$/.exec(message.text())
-    if (match) recordStage(match[1])
-  })
   page.on('response', response => {
     const url = new URL(response.url())
     const method = response.request().method()
@@ -959,9 +955,10 @@ test('replacing the local viewer tears down the old Vue view and keeps one publi
     await expect(viewer.getByRole('status')).toContainText('share is ready, but the host blocked opening it')
     await expect.poll(() => calls.filter(call => call.name === 'mathboard_publish_share').length).toBe(1)
   } catch (error) {
-    // Emit only bounded, fixed stage names. Never attach raw protocol messages,
+    // Emit only bounded HTTP status codes and a categorical page-error marker.
+    // Never attach raw protocol messages,
     // capability-bearing URLs, board documents or browser error details.
-    console.info(`Local MCP replacement lifecycle: ${stages.join(' > ')}`)
+    console.info(`Local MCP replacement diagnostics: ${stages.join(' > ')}`)
     throw error
   }
 })
