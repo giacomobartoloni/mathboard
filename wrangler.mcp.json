@@ -6,7 +6,7 @@
     "nodejs_compat"
   ],
   "workers_dev": false,
-  "preview_urls": false,
+  "preview_urls": true,
   "routes": [
     {
       "pattern": "mcp.mathboard.app",
@@ -56,5 +56,33 @@
   "observability": {
     "enabled": false
   },
-  "send_metrics": false
+  "send_metrics": false,
+  "previews": {
+    "vars": {
+      "MCP_ENABLED": "true",
+      "MCP_PREVIEW_MODE": "true",
+      "MCP_ANALYTICS_ENABLED": "false",
+      "MCP_SERVER_ANALYTICS_ENABLED": "false"
+    },
+    "r2_buckets": [
+      {
+        "binding": "BOARD_SHARES",
+        "bucket_name": "mathboard-board-shares-preview",
+        "remote": false
+      }
+    ],
+    "ratelimits": [
+      {
+        "name": "MCP_RATE_LIMITER",
+        "namespace_id": "24020",
+        "simple": {
+          "limit": 120,
+          "period": 60
+        }
+      }
+    ],
+    "observability": {
+      "enabled": false
+    }
+  }
 }
