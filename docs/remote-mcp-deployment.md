@@ -38,12 +38,54 @@ npx wrangler deploy --dry-run --config wrangler.mcp.json
 
 The candidate integration suite runs in local workerd against synthetic R2 and a fixture-only token. It checks disabled production-candidate routing, build isolation, authorized/unauthorized HTTP admission, asset CORS, resource CSP, exact-version publication and publication readback, and the existing share API reading and decrypting the resulting snapshot from the same bucket. It does not claim public-host browser interoperability or account-level configuration verification. CI contains no deploy step.
 
+## Cloudflare branch Previews (private MCP pilot)
+
+Use native Worker Previews, not `wrangler versions upload` (which uses production-version bindings). Wrangler 4.135.0 or later is required; the repository pins a compatible version. The `previews` block in `wrangler.mcp.json` uses the existing editor Preview bucket `mathboard-board-shares-preview`, a separate MCP rate-limit namespace, and disabled observability and analytics. The main standalone configuration is unchanged. Preview branches share this bucket; this is production isolation, not per-branch storage isolation. Use synthetic boards only; verify retention with the existing preview bucket owner before enabling tests.
+
+In Cloudflare Workers & Pages, connect the separate `mathboard-mcp` Worker to this repository. Configure Settings > Builds:
+
+| Setting | Value |
+| --- | --- |
+| Production branch | `main` (do not deploy it until MCP is merged) |
+| Root directory | repository root |
+| Build command | `npm run build:mcp` |
+| Deploy command | `npx wrangler deploy --config wrangler.mcp.json` |
+| Enable Preview Builds | Enabled |
+| Preview command | `npx wrangler preview --config wrangler.mcp.json` |
+
+Before the MCP changes reach main, a production-branch build fails because its package.json has no build:mcp script. Build the feature branch as a Preview, not as production. The editor must also use native Worker Previews on the same branch (not Version URLs with production resources). In Domains & Routes, enable the workers.dev Preview URL for both Workers. The MCP config sets preview_urls=true for future deployment configuration, while workers_dev=false and top-level MCP_ENABLED=false still prevent enabling production ingress. Enabling the Preview URL on the dashboard does not require deploying main. Do not switch an existing Worker from legacy version URLs without reviewing the one-way migration in the Cloudflare dashboard.
+
+For manual deployment from the feature branch, after authenticating Wrangler and checking account/binding configuration:
+
+```sh
+npm ci
+npm run build:mcp
+npx wrangler preview --config wrangler.mcp.json
+```
+
+Open the matching editor and MCP Previews in Cloudflare. Use their **stable Preview URLs**, not immutable deployment URLs. Cloudflare's workers.dev naming convention is <preview-name>-<worker-name>.<account>.workers.dev. For example, if the MCP URL is https://example-branch-mathboard-mcp.example-account.workers.dev then its paired editor must be https://example-branch-mathboard.example-account.workers.dev. These are illustrative values, not live URLs. Verify both actual URLs have the same prefix and account and both use the same Preview R2 bucket; do not assume the names from the Git branch.
+
+In the individual MCP Preview (not Production or Previews Base), set two runtime secrets using the actual Preview name from Cloudflare. The origin is not confidential, but using a per-Preview secret keeps it operator-managed across branch builds without putting account-specific settings in source. Never commit or share the bearer token.
+
+```sh
+npx wrangler preview secret put MCP_PREVIEW_ORIGIN --config wrangler.mcp.json --name "<actual-preview-name>"
+npx wrangler preview secret put MCP_PILOT_TOKEN --config wrangler.mcp.json --name "<actual-preview-name>"
+```
+
+At the first prompt enter the exact stable MCP HTTPS origin (without /mcp); at the second enter a fresh random URL-safe token of 32–128 characters (for example 32 random bytes encoded in hex). Do not reuse the production token or a global Previews Base token. Without both values the preview returns 503; once configured, unauthenticated /mcp returns 401. The configured origin must match the exact workers.dev shape for mathboard-mcp. The viewer CSP and base URL use that origin; publication and recovery use the corresponding mathboard editor Preview on the same account. Other branches, accounts, immutable deployment URLs and production origins are rejected. The Worker does not discover or verify the editor's deployed bindings automatically; that remains an operator check.
+
+Test using a compatible MCP client with an Authorization: Bearer header and Streamable HTTP at the stable MCP URL plus /mcp. Verify unauthorized requests, tool discovery, board create/mutation/show, refresh, rendering, publication, readback and opening the encrypted copy at the paired editor. The existing MCP Inspector can exercise protocol tools with a custom Authorization header; an Apps-capable host is needed to verify the actual interactive viewer. Keep analytics off and use synthetic data. To suspend this individual Preview, remove its MCP_PILOT_TOKEN using `wrangler preview secret delete` with the same config and name, or delete that Preview after review. Do not delete the shared R2 bucket. Cloudflare Access may block sandbox asset requests or host transport unless the client is configured appropriately; the bearer gate protects MCP requests while static viewer assets are intentionally public after configuration.
+
+This preview path deliberately does not implement OAuth or ChatGPT authentication. The private token cannot be entered into the standard ChatGPT app setup. Do not remove the token check or expose unauthenticated writes to make ChatGPT connect. A supported private tunnel/authorization adapter or reviewed OAuth solution is a separate acceptance gate.
+
+References: [Worker Previews](https://developers.cloudflare.com/workers/previews/), [Preview configuration and secrets](https://developers.cloudflare.com/workers/previews/configuration/), [Preview URLs](https://developers.cloudflare.com/workers/previews/custom-domains/), [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/), [Resource isolation](https://developers.cloudflare.com/workers/previews/resources/).
+
 ## Operator checklist (not executed by this PR)
 
 1. Review the exact-head CI results and dry-run bundle. Confirm that `mathboard.app` is managed by the intended Cloudflare zone/account and that the rate-limit namespace is unallocated.
 2. Create the private `mathboard-mcp-pilot` bucket. Set R2 object lifecycle rules for `mcp-boards/` and `boards/` (initial 90-day policy) and verify physical cleanup/overwrite-age semantics. Logical expiry is independent of physical deletion. No public bucket access or `permanent/` promotion.
 3. Pair an isolated standalone editor deployment with the same bucket: use the existing `worker/index.js` and normal `dist` build with a separate Worker name, preview URL/custom domain, `BOARD_SHARES=mathboard-mcp-pilot` and its own `SHARE_RATE_LIMITER`. Do not modify the main production Worker or its R2 binding. Set `MATHBOARD_APP_ORIGIN` to that editor's real HTTPS origin. A pilot snapshot cannot be opened at `mathboard.app` if its API reads a different bucket.
-4. Only after explicit authorization, deploy the disabled candidate with `npx wrangler deploy --config wrangler.mcp.json`. Wrangler's custom-domain route attaches `mcp.mathboard.app`; Cloudflare manages DNS and TLS. The checked-in configuration does not enable MCP and disables workers.dev and preview URLs. Verify that both protocol and viewer paths return 404.
+4. Only after explicit authorization, deploy the disabled candidate with `npx wrangler deploy --config wrangler.mcp.json`. Wrangler's custom-domain route attaches `mcp.mathboard.app`; Cloudflare manages DNS and TLS. The checked-in configuration does not enable MCP and disables production workers.dev and enables native Preview URL routing. Top-level MCP_ENABLED=false keeps production protocol and viewer paths at 404.
 5. Provision a randomly generated pilot secret with `npx wrangler secret put MCP_PILOT_TOKEN --config wrangler.mcp.json` using an interactive prompt; do not paste it in chat or commit it. Once the paired editor is ready and pilot activation is authorized, deploy with `MCP_ENABLED=true` and `MATHBOARD_APP_ORIGIN` set in operator-controlled configuration. Confirm the endpoint rejects missing/invalid credentials, and use an MCP client that supports an explicit Authorization header to exercise synthetic boards. The deployed token is not browser-visible; the host sends it on its server-to-server calls.
 6. Roll back by redeploying the checked-in disabled configuration, or disabling the custom domain in Cloudflare. Do not delete the bucket or published snapshots as a rollback. A future production decision may bind the existing `mathboard-board-shares` bucket and set the editor origin to `https://mathboard.app`; this is intentionally not the pilot default.
 
