@@ -30,7 +30,7 @@
     {
       "name": "MCP_RATE_LIMITER",
       "namespace_id": "90019",
-      "simple": { "limit": 120, "period": 60 }
+      "simple": { "limit": 1000, "period": 60 }
     }
   ],
   "observability": { "enabled": false }
