@@ -25,14 +25,14 @@ const cancelledError = () => new PlotError('cancelled', 'Graph preview cancelled
 const limitError = () => new PlotError('computation_limit', 'Graph computation timed out. Try a simpler expression.')
 
 /** One computation owns its worker; trusted API requests also have an absolute deadline. */
-export async function computePlotAsync(spec, { signal, expiresAtMs } = {}) {
+export async function computePlotAsync(spec, { signal, expiresAtMs, createWorker } = {}) {
   const trusted = expiresAtMs !== undefined
   const expired = () => trusted && Date.now() >= expiresAtMs
   const cancelled = () => trusted ? deadlineError() : cancelledError()
   if (signal?.aborted || expired()) throw cancelled()
   validatePlotSpec(spec)
   if (signal?.aborted || expired()) throw cancelled()
-  if (typeof Worker === 'undefined') {
+  if (!createWorker && typeof Worker === 'undefined') {
     const { computePlot } = await import('./computePlot.js')
     if (signal?.aborted || expired()) throw cancelled()
     const result = computePlot(spec)
@@ -59,7 +59,7 @@ export async function computePlotAsync(spec, { signal, expiresAtMs } = {}) {
     const remaining = trusted ? expiresAtMs - Date.now() : 10000
     if (remaining <= 0) return finish(cancelled())
     try {
-      worker = new Worker(new URL('./plot.worker.js', import.meta.url), { type: 'module' })
+      worker = createWorker ? createWorker() : new Worker(new URL('./plot.worker.js', import.meta.url), { type: 'module' })
       timer = setTimeout(() => finish(trusted ? deadlineError() : limitError()),
         Math.min(10000, remaining))
       worker.onmessage = ({ data }) => finish(
