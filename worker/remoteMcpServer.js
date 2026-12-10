@@ -151,16 +151,21 @@ const TOOL_ERROR_MESSAGES = {
   invalid_publication_reference: ['invalid_capability', 'The publication recovery reference is invalid.'],
 }
 
-function toolSuccess(value, message, oversizedError = {}) {
+function toolSuccess(value, message, oversizedError = {}, includeTextData = false) {
   const encoded = JSON.stringify(value)
   if (new TextEncoder().encode(encoded).byteLength > MAX_MCP_RESPONSE_BYTES) {
     return toolError('response_too_large',
       'The board response exceeds the MCP response limit. Reduce the board before opening it.', false, oversizedError)
   }
-  return {
-    content: [{ type: 'text', text: message }],
-    structuredContent: value,
-  }
+  const content = [{ type: 'text', text: message }]
+  // MCP structured-content compatibility for model-facing semantic results.
+  // Keep viewer documents, app-only share links and recovery data out of this fallback.
+  if (includeTextData) content.push({ type: 'text', text: encoded })
+  return { content, structuredContent: value }
+}
+
+function modelSuccess(value, message, oversizedError = {}) {
+  return toolSuccess(value, message, oversizedError, true)
 }
 
 function toolError(code, message, retryable = false, details = {}) {
@@ -247,7 +252,7 @@ export function createRemoteMcpServer(env, requestUrl, { recordViewerEvent, reco
     inputSchema: z.object({}).strict(),
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _meta: modelTool(),
-  }, async () => toolSuccess({
+  }, async () => modelSuccess({
     supportedTypes: ['text', 'formula', 'rect', 'plot'],
     commands: ['create working board', 'create many', 'update', 'delete', 'observe', 'show board', 'publish share'],
     mutationRule: 'Every mutation requires the working-board capability and the expected committed version.',
@@ -262,7 +267,7 @@ export function createRemoteMcpServer(env, requestUrl, { recordViewerEvent, reco
     _meta: modelTool(),
   }, runTool(async ({ title }) => {
     const created = await createWorkingBoard(env.BOARD_SHARES, title)
-    return toolSuccess(created, 'Encrypted working board created. Keep the returned capability for authorized board operations.')
+    return modelSuccess(created, 'Encrypted working board created. Use the returned capability only for authorized follow-up calls; do not repeat it in user-facing prose.')
   }))
 
   registerAppTool(server, 'mathboard_create_many', {
@@ -274,7 +279,7 @@ export function createRemoteMcpServer(env, requestUrl, { recordViewerEvent, reco
   }, runTool(async ({ ref, expectedVersion: version, specs }) => {
     const outcome = await mutateWorkingBoard(env.BOARD_SHARES, ref, version,
       { method: 'createMany', params: { specs } }, recordCommittedOperation)
-    return toolSuccess({ objects: outcome.result, version: outcome.version, changed: outcome.changed },
+    return modelSuccess({ objects: outcome.result, version: outcome.version, changed: outcome.changed },
       `Created ${outcome.result.length} semantic objects at committed version ${outcome.version}.`)
   }))
 
@@ -287,7 +292,7 @@ export function createRemoteMcpServer(env, requestUrl, { recordViewerEvent, reco
   }, runTool(async ({ ref, expectedVersion: version, objectId, patch }) => {
     const outcome = await mutateWorkingBoard(env.BOARD_SHARES, ref, version,
       { method: 'update', params: { id: objectId, patch } }, recordCommittedOperation)
-    return toolSuccess({ object: outcome.result, version: outcome.version, changed: outcome.changed },
+    return modelSuccess({ object: outcome.result, version: outcome.version, changed: outcome.changed },
       `Updated semantic object ${objectId} at committed version ${outcome.version}.`)
   }))
 
@@ -300,7 +305,7 @@ export function createRemoteMcpServer(env, requestUrl, { recordViewerEvent, reco
   }, runTool(async ({ ref, expectedVersion: version, objectId }) => {
     const outcome = await mutateWorkingBoard(env.BOARD_SHARES, ref, version,
       { method: 'delete', params: { id: objectId } }, recordCommittedOperation)
-    return toolSuccess({ deletedId: outcome.result.id, version: outcome.version, changed: outcome.changed },
+    return modelSuccess({ deletedId: outcome.result.id, version: outcome.version, changed: outcome.changed },
       `Deleted semantic object ${objectId} at committed version ${outcome.version}.`)
   }))
 
@@ -312,7 +317,7 @@ export function createRemoteMcpServer(env, requestUrl, { recordViewerEvent, reco
     _meta: modelTool(),
   }, runTool(async ({ ref }) => {
     const board = await readWorkingBoard(env.BOARD_SHARES, ref)
-    return toolSuccess({ objects: board.document.objects, version: board.version },
+    return modelSuccess({ objects: board.document.objects, version: board.version },
       `Read ${board.document.objects.length} semantic objects at committed version ${board.version}.`,
       { committedVersion: board.version })
   }))
