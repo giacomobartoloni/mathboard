@@ -176,16 +176,46 @@ for (const deployment of [
         assert.deepEqual(read.contents[0]._meta.ui.csp.resourceDomains, [mcpOrigin])
         assert.deepEqual(read.contents[0]._meta.ui.csp.baseUriDomains, [mcpOrigin])
 
-        const call = async (name, args) => {
+        const call = async (name, args, modelOnly = false) => {
           const result = await client.callTool({ name, arguments: args })
           assert.equal(result.isError, undefined)
+          if (modelOnly) {
+            // Simulate an LLM host that consumes only unstructured text content.
+            assert.equal(result.content.length, 2)
+            assert.equal(result.content[1].type, 'text')
+            const parsed = JSON.parse(result.content[1].text)
+            assert.deepEqual(parsed, result.structuredContent)
+            return parsed
+          }
+          // Viewer and app-only tools retain their concise text and structured payload.
+          assert.equal(result.content.length, 1)
           return result.structuredContent
         }
-        const created = await call('mathboard_boards_create', { title: 'Synthetic pilot board' })
-        const committed = await call('mathboard_create_many', {
+        const help = await call('mathboard_help', {}, true)
+        assert.ok(help.supportedTypes.includes('formula'))
+        const created = await call('mathboard_boards_create', { title: 'Synthetic pilot board' }, true)
+        const added = await call('mathboard_create_many', {
           ref: created.ref, expectedVersion: created.version,
-          specs: [{ type: 'formula', latex: 'x^2-4=0' }],
-        })
+          specs: [{ type: 'formula', latex: 'x^2-4=0' }, { type: 'text', text: 'Temporary' }],
+        }, true)
+        const updated = await call('mathboard_update', {
+          ref: created.ref, expectedVersion: added.version,
+          objectId: added.objects[1].id, patch: { text: 'Updated' },
+        }, true)
+        assert.equal(updated.object.text, 'Updated')
+        const committed = await call('mathboard_delete', {
+          ref: created.ref, expectedVersion: updated.version, objectId: added.objects[1].id,
+        }, true)
+        assert.equal(committed.deletedId, added.objects[1].id)
+        const observed = await call('mathboard_observe', { ref: created.ref }, true)
+        assert.equal(observed.version, committed.version)
+        assert.equal(observed.objects.length, 1)
+        assert.equal(observed.objects[0].latex, 'x^2-4=0')
+        const shown = await call('mathboard_show_board', { ref: created.ref })
+        assert.equal(shown.version, committed.version)
+        assert.deepEqual(shown.document.objects, observed.objects)
+        const refreshed = await call('mathboard_get_document', { ref: created.ref })
+        assert.deepEqual(refreshed, shown)
         const published = await call('mathboard_publish_share', {
           ref: created.ref, expectedVersion: committed.version,
         })
