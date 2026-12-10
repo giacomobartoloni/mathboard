@@ -114,7 +114,10 @@ export default {
     // The host sandbox loads only public, credential-free viewer build assets.
     if (!url.pathname.startsWith('/assets/') && url.pathname !== '/mcp/viewer.html') return response(404)
     if (request.method !== 'GET' && request.method !== 'HEAD') return response(405, { Allow: 'GET, HEAD' })
-    const asset = await env.ASSETS.fetch(new Request(url, { method: request.method }))
+    const assetHeaders = new Headers()
+    const etag = request.headers.get('If-None-Match')
+    if (etag !== null) assetHeaders.set('If-None-Match', etag)
+    const asset = await env.ASSETS.fetch(new Request(url, { method: request.method, headers: assetHeaders }))
     const headers = new Headers(asset.headers)
     headers.set('Access-Control-Allow-Origin', '*')
     headers.set('Cross-Origin-Resource-Policy', 'cross-origin')

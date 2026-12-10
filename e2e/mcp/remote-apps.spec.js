@@ -12,7 +12,6 @@ import { decryptSharedBoard } from '../../src/share/boardShareCrypto.js'
 import { BOARD_THEMES } from '../../src/config/themes.js'
 
 const hostOrigin = 'http://127.0.0.1:8787'
-const viewerOrigin = 'http://127.0.0.1:8788'
 const artifactDirectory = '/tmp/mathboard-mcp-artifacts'
 
 function parseMessages(responseText, contentType) {
@@ -103,7 +102,7 @@ async function countCanvasInk(canvas, hexColor) {
 }
 
 async function waitForViewerCanvasRender(canvas) {
-  await canvas.evaluate(element => new Promise(resolve => {
+  await canvas.evaluate(() => new Promise(resolve => {
     requestAnimationFrame(() => requestAnimationFrame(resolve))
   }))
 }
@@ -393,7 +392,6 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   await expect(fitControl.locator('svg')).toHaveAttribute('data-icon', 'arrows-to-dot')
   await expect(fitControl).toHaveText('')
   await expect(viewer.getByRole('button', { name: 'Enter fullscreen' })).toBeVisible()
-  const viewerShell = page.locator('#viewer-shell')
   expect(await viewer.locator('main').evaluate(root => root.ownerDocument.fullscreenEnabled)).toBe(true)
   await viewer.getByRole('button', { name: 'Enter fullscreen' }).click()
   await expect(viewer.locator('main')).toHaveClass(/viewer--fullscreen/)

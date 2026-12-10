@@ -6,8 +6,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { createRequire } from 'node:module'
+import { constants, tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(fileURLToPath(new URL('../', import.meta.url)))
@@ -16,8 +17,24 @@ const args = process.argv.slice(3)
 const skipBuild = args.length === 1 && args[0] === '--skip-build'
 const hostOrigin = 'http://127.0.0.1:8787'
 const viewerOrigin = 'http://127.0.0.1:8788'
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
-const cli = name => resolve(root, 'node_modules', '.bin', process.platform === 'win32' ? `${name}.cmd` : name)
+const require = createRequire(import.meta.url)
+
+function packageBin(packageName, name) {
+  const manifest = require.resolve(`${packageName}/package.json`)
+  return resolve(dirname(manifest), require(manifest).bin[name])
+}
+
+function build(script) {
+  const args = ['run', script]
+  const command = process.env.npm_execpath
+    ? [process.execPath, [process.env.npm_execpath, ...args]]
+    : process.platform === 'win32'
+      ? [process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'npm.cmd', ...args]]
+      : ['npm', args]
+  const result = spawnSync(command[0], command[1], { cwd: root, stdio: 'inherit' })
+  if (result.error) process.stderr.write(`Could not start npm: ${result.error.message}\n`)
+  if (result.status !== 0) process.exit(result.status || 1)
+}
 
 if (!['dev', 'protocol', 'e2e'].includes(mode) || (args.length && (!skipBuild || mode !== 'e2e'))) {
   process.stderr.write('Usage: node tools/mcp-local.mjs <dev|protocol|e2e> [--skip-build (e2e only)]\n')
@@ -25,16 +42,10 @@ if (!['dev', 'protocol', 'e2e'].includes(mode) || (args.length && (!skipBuild ||
 }
 
 // CI can reuse the local-only build produced by the protocol suite.
-if (!skipBuild) {
-  const build = spawnSync(npm, ['run', 'build:mcp-local'], { cwd: root, stdio: 'inherit' })
-  if (build.status !== 0) process.exit(build.status || 1)
-}
+if (!skipBuild) build('build:mcp-local')
 
 // The external-sandbox browser regression exercises the actual remote-only build.
-if (mode === 'e2e' && !skipBuild) {
-  const build = spawnSync(npm, ['run', 'build:mcp'], { cwd: root, stdio: 'inherit' })
-  if (build.status !== 0) process.exit(build.status || 1)
-}
+if (mode === 'e2e' && !skipBuild) build('build:mcp')
 
 const persistence = mkdtempSync(join(tmpdir(), 'mathboard-mcp-local-'))
 const children = []
@@ -43,8 +54,9 @@ let shutdownRequested = false
 let resolveShutdown
 const shutdownSignal = new Promise(resolveSignal => { resolveShutdown = resolveSignal })
 
-function requestShutdown() {
+function requestShutdown(signal) {
   shutdownRequested = true
+  if (mode !== 'dev' && !process.exitCode) process.exitCode = 128 + constants.signals[signal]
   resolveShutdown()
 }
 
@@ -123,8 +135,8 @@ async function cleanup() {
 }
 
 try {
-  start(cli('wrangler'), [
-    'dev', '--config', 'tests/integration/wrangler.mcp-local.json', '--local',
+  start(process.execPath, [
+    packageBin('wrangler', 'wrangler'), 'dev', '--config', 'tests/integration/wrangler.mcp-local.json', '--local',
     '--persist-to', join(persistence, 'r2'), '--ip', '127.0.0.1', '--port', '8787',
     '--log-level', 'error', '--show-interactive-dev-session=false',
   ])
@@ -140,10 +152,10 @@ try {
       await Promise.race([shutdownSignal, ...children.map(child => child.exitPromise)])
       if (!shutdownRequested) throw new Error('A local service stopped unexpectedly.')
     } else {
-      const command = mode === 'protocol'
-        ? [process.execPath, ['--test', 'tests/integration/remoteMcpProtocol.test.js']]
-        : [cli('playwright'), ['test', '--config', 'playwright.mcp.config.js']]
-      const testProcess = start(command[0], command[1])
+      const testArgs = mode === 'protocol'
+        ? ['--test', 'tests/integration/remoteMcpProtocol.test.js']
+        : [packageBin('@playwright/test', 'playwright'), 'test', '--config', 'playwright.mcp.config.js']
+      const testProcess = start(process.execPath, testArgs)
       const outcome = await Promise.race([
         testProcess.exitPromise,
         shutdownSignal.then(() => null),

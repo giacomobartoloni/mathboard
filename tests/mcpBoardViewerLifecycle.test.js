@@ -355,6 +355,12 @@ test('a retained board frame cannot publish through a newly selected working-boa
   assert.equal(calls.length, 0)
 })
 
+function startHostRecovery(t, viewer) {
+  const read = t.mock.method(viewer, 'readLatestDocument')
+  t.mock.timers.tick(2000)
+  return read.mock.calls[0].result
+}
+
 function deferred() {
   let resolve
   let reject
@@ -746,7 +752,8 @@ function unknownPublication(viewer, version = 'R1') {
 }
 
 for (const outcome of ['success', 'unknown', 'rejection']) {
-  test(`late publication ${outcome} cannot affect a replacement capability or release its busy state`, async () => {
+  test(`late publication ${outcome} cannot affect a replacement capability or release its busy state`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
     const viewer = publicationViewer()
     const oldRef = { ...viewer.boardRef }
     const first = deferred()
@@ -755,6 +762,9 @@ for (const outcome of ['success', 'unknown', 'rejection']) {
     const links = []
     const unknown = unknownPublication(viewer)
     viewer.host.app.callServerTool = request => {
+      if (request.name === 'mathboard_get_document') {
+        return Promise.resolve({ structuredContent: { document: boardDocument('Current'), version: 'R1' } })
+      }
       calls.push(request)
       return calls.length === 1 ? first.promise : second.promise
     }
@@ -764,7 +774,7 @@ for (const outcome of ['success', 'unknown', 'rejection']) {
     // Include a same-ID key change and an A -> B -> A transition.
     viewer.onToolInput({ detail: { arguments: { ref: { ...oldRef, key: 'C'.repeat(43) } } } })
     viewer.onToolInput({ detail: { arguments: { ref: oldRef } } })
-    await viewer.onToolResult({ detail: { structuredContent: { document: boardDocument('Current'), version: 'R1' } } })
+    await startHostRecovery(t, viewer)
     const current = viewer.openEditableCopy()
     const currentStatus = viewer.status
     assert.equal(calls.length, 2)
@@ -812,16 +822,19 @@ test('same-capability refresh retains uncertain publication recovery without ope
   assert.deepEqual(links, [])
 })
 
-test('late readback cannot restore a link or clear replacement publication state', async () => {
+test('late readback cannot restore a link or clear replacement publication state', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const viewer = publicationViewer()
   const response = deferred()
   viewer.publication = { status: 'unknown', recovery: unknownPublication(viewer).structuredContent.error.recovery }
-  viewer.host.app.callServerTool = () => response.promise
+  viewer.host.app.callServerTool = ({ name }) => name === 'mathboard_get_document'
+    ? Promise.resolve({ structuredContent: { document: boardDocument('Replacement'), version: 'R1' } })
+    : response.promise
   const links = []
   viewer.host.app.openLink = async request => { links.push(request) }
   const pending = viewer.openEditableCopy()
   viewer.onToolInput({ detail: { arguments: { ref: { id: 'C'.repeat(22), key: 'D'.repeat(43) } } } })
-  await viewer.onToolResult({ detail: { structuredContent: { document: boardDocument('Replacement'), version: 'R1' } } })
+  await startHostRecovery(t, viewer)
   viewer.publication = { status: 'unknown', recovery: unknownPublication(viewer).structuredContent.error.recovery }
   const recovery = viewer.publication.recovery
   const status = viewer.status
@@ -969,10 +982,11 @@ test('missing host result triggers one recovery read and ignores a late notifica
   assert.equal(viewer.title, 'Recovered')
   assert.equal(viewer.displayedVersion, 'R2')
   assert.equal(viewer.loading, false)
-  viewer.onToolInput({ detail: { arguments: { ref: viewer.boardRef } } })
-  await viewer.onToolResult({ detail: {
+  viewer.host.app.callServerTool = async () => ({
     structuredContent: { document: boardDocument('Next'), version: 'R3' },
-  } })
+  })
+  viewer.onToolInput({ detail: { arguments: { ref: viewer.boardRef } } })
+  await startHostRecovery(t, viewer)
   assert.equal(viewer.displayedVersion, 'R3')
   assert.equal(viewer.loadingDeadlineTimer, null)
 })
@@ -1001,17 +1015,26 @@ test('new tool input supersedes a pending automatic recovery', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const viewer = makeViewer()
   const response = deferred()
-  viewer.host = { app: { callServerTool: () => response.promise } }
+  const replacement = deferred()
+  const replacementRef = { id: 'C'.repeat(22), key: 'D'.repeat(43) }
+  viewer.host = { app: { callServerTool: ({ arguments: { ref } }) =>
+    ref.id === replacementRef.id ? replacement.promise : response.promise,
+  } }
   viewer.onToolInput({ detail: { arguments: { ref: viewer.boardRef } } })
   t.mock.timers.tick(2000)
-  viewer.onToolInput({ detail: { arguments: { ref: { id: 'C'.repeat(22), key: 'D'.repeat(43) } } } })
+  viewer.onToolInput({ detail: { arguments: { ref: replacementRef } } })
   await viewer.onToolResult({ detail: {
-    structuredContent: { document: boardDocument('Replacement'), version: 'R2' },
+    structuredContent: { document: boardDocument('Late host result'), version: 'R1' },
   } })
+  assert.equal(viewer.canPublishDisplayedVersion(), false)
+  const loading = startHostRecovery(t, viewer)
   response.resolve({ structuredContent: { document: boardDocument('Obsolete'), version: 'R1' } })
-  await Promise.resolve()
+  replacement.resolve({ structuredContent: { document: boardDocument('Replacement'), version: 'R2' } })
+  await loading
   assert.equal(viewer.title, 'Replacement')
-  assert.equal(viewer.displayedBoardId, 'C'.repeat(22))
+  assert.equal(viewer.displayedBoardId, replacementRef.id)
+  assert.equal(viewer.displayedVersion, 'R2')
+  assert.equal(viewer.canPublishDisplayedVersion(), true)
   assert.equal(viewer.loadingDeadlineTimer, null)
 })
 

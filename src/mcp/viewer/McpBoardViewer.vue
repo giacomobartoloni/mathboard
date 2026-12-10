@@ -374,12 +374,12 @@ export default {
         this.publishing = false
         this.displayedBoardId = ''
         this.publication = { status: 'idle' }
-        this.setStatus('Loading the selected working board…')
       }
+      // A pending host notification cannot be correlated with a newer input.
+      if (changedBoard || this.loadingPhase === 'host') this.ignoreLateToolResult = true
       const generation = this.invalidateRender()
-      this.ignoreLateToolResult = false
-      this.loading = true
       this.boardRef = { id: ref.id, key: ref.key }
+      this.loading = true
       this.loadingPhase = 'host'
       this.loadingDeadlineTimer = setTimeout(() => {
         if (this.destroyed || generation !== this.renderGeneration || !this.loading) return
@@ -411,7 +411,8 @@ export default {
       await this.renderDocument(value.document, value.version)
     },
     onToolCancelled() {
-      if (this.destroyed || this.ignoreLateToolResult) return
+      if (this.destroyed || (this.ignoreLateToolResult && this.loadingPhase !== 'host')) return
+      this.ignoreLateToolResult = true
       this.invalidateRender()
       this.loading = false
       this.setStatus(this.hasBoard

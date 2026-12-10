@@ -185,7 +185,14 @@ for (const deployment of [
       const moduleResponse = await worker.fetch(mcpOrigin + modulePath, { headers: { Origin: 'null' } })
       assert.equal(moduleResponse.status, 200)
       assert.equal(moduleResponse.headers.get('Access-Control-Allow-Origin'), '*')
+      const etag = moduleResponse.headers.get('ETag')
+      assert.ok(etag)
       await moduleResponse.body.cancel()
+      const unchanged = await worker.fetch(mcpOrigin + modulePath, {
+        headers: { Origin: 'null', 'If-None-Match': etag },
+      })
+      assert.equal(unchanged.status, 304)
+      assert.equal(unchanged.headers.get('Access-Control-Allow-Origin'), '*')
       assert.equal((await worker.fetch(mcpOrigin + modulePath, { method: 'POST' })).status, 405)
 
       const oversized = await deploymentFetch(worker, token, endpoint, {
