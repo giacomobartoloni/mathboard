@@ -19,7 +19,8 @@
     "MCP_VIEWER_ORIGIN": "https://mcp.mathboard.app",
     "MATHBOARD_APP_ORIGIN": "",
     "MCP_ANALYTICS_ENABLED": "false",
-    "MCP_SERVER_ANALYTICS_ENABLED": "false"
+    "MCP_SERVER_ANALYTICS_ENABLED": "false",
+    "MCP_AUTH_MODE": "anonymous"
   },
   "assets": {
     "directory": "./dist-mcp",
@@ -51,6 +52,14 @@
         "limit": 120,
         "period": 60
       }
+    },
+    {
+      "name": "MCP_ALLOCATION_RATE_LIMITER",
+      "namespace_id": "24021",
+      "simple": {
+        "limit": 20,
+        "period": 60
+      }
     }
   ],
   "observability": {
@@ -77,6 +86,14 @@
         "namespace_id": "24020",
         "simple": {
           "limit": 120,
+          "period": 60
+        }
+      },
+      {
+        "name": "MCP_ALLOCATION_RATE_LIMITER",
+        "namespace_id": "24022",
+        "simple": {
+          "limit": 20,
           "period": 60
         }
       }
