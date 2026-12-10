@@ -94,7 +94,7 @@ export function paletteColorFromObject(object) {
   if (!object || typeof object !== 'object') return undefined
   if (boardObjectPolicy.isFormula(object)) return undefined
 
-  let raw = null
+  let raw
   if (isExtendedShape(object)) raw = hasPaint(object.stroke) ? object.stroke : object.fill
   else if (isInkType(object, STROKE_INK_TYPES)) raw = object.stroke
   else if (isInkType(object, FILL_INK_TYPES)) raw = object.fill
