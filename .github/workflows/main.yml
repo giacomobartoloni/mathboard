@@ -103,58 +103,6 @@ jobs:
           if (unavailable) process.exitCode = 1
           JS
 
-  develop_alignment_candidate:
-    name: Temporary develop lockfile resolution
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version-file: '.node-version'
-
-      - name: Resolve develop ESLint migration on the existing MCP lock
-        run: |
-          cp package-lock.json /tmp/mathboard-original-lock.json
-          node --input-type=module <<'JS'
-          import fs from 'node:fs'
-          const p = JSON.parse(fs.readFileSync('package.json'))
-          delete p.eslintConfig
-          Object.assign(p.devDependencies, {
-            '@eslint/js': '^10.0.1',
-            eslint: '^10.16.0',
-            globals: '^17.7.0',
-          })
-          p.devDependencies = Object.fromEntries(Object.entries(p.devDependencies).sort(([a],[b]) => a.localeCompare(b, 'en')))
-          fs.writeFileSync('package.json', JSON.stringify(p, null, 2) + '\n')
-          JS
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-          node --input-type=module <<'JS'
-          import fs from 'node:fs'
-          const before = JSON.parse(fs.readFileSync('/tmp/mathboard-original-lock.json'))
-          const after = JSON.parse(fs.readFileSync('package-lock.json'))
-          console.log('CANDIDATE_MANIFEST ' + JSON.stringify(JSON.parse(fs.readFileSync('package.json'))))
-          console.log('CANDIDATE_LOCK_HEADER ' + JSON.stringify(Object.fromEntries(Object.entries(after).filter(([k]) => k !== 'packages'))))
-          for (const [k,v] of Object.entries(after.packages)) {
-            if (JSON.stringify(before.packages[k]) !== JSON.stringify(v)) console.log('CANDIDATE_NODE ' + JSON.stringify([k,v]))
-          }
-          for (const k of Object.keys(before.packages)) {
-            if (!Object.hasOwn(after.packages,k)) console.log('CANDIDATE_REMOVED ' + JSON.stringify(k))
-          }
-          console.log('CANDIDATE_ORDER ' + JSON.stringify(Object.keys(after.packages)))
-          console.log('CANDIDATE_END')
-          JS
-
-      - name: Validate resolved graph
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm audit --package-lock-only --include=dev --json || test "$?" -eq 1
-          npm audit --package-lock-only --omit=dev --json || test "$?" -eq 1
-
   e2e:
     name: E2E (Chromium)
     runs-on: ubuntu-latest
