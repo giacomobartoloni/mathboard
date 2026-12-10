@@ -59,9 +59,14 @@ export default {
   async fetch(request, env, ctx) {
     if (env.MCP_ENABLED !== 'true') return response(404)
     const origins = deploymentOrigins(env)
+    // Existing private Previews remain private unless explicitly switched by the operator.
+    const authMode = env.MCP_AUTH_MODE ?? (env.MCP_PREVIEW_MODE === 'true' ? 'pilot' : null)
+    const anonymous = authMode === 'anonymous'
     const issues = []
     if (!origins) issues.push('origin')
-    if (typeof env.MCP_PILOT_TOKEN !== 'string' || !TOKEN.test(env.MCP_PILOT_TOKEN)) issues.push('token')
+    if (!anonymous && authMode !== 'pilot') issues.push('auth-mode')
+    if (authMode === 'pilot' && (typeof env.MCP_PILOT_TOKEN !== 'string' || !TOKEN.test(env.MCP_PILOT_TOKEN))) issues.push('token')
+    if (anonymous && typeof env.MCP_ALLOCATION_RATE_LIMITER?.limit !== 'function') issues.push('allocation-rate-limit')
     if (!env.BOARD_SHARES) issues.push('storage')
     if (!env.MCP_RATE_LIMITER) issues.push('rate-limit')
     if (!env.ASSETS) issues.push('assets')
@@ -80,7 +85,7 @@ export default {
     if (url.pathname === '/mcp') {
       const origin = request.headers.get('Origin')
       if (origin && origin !== serverOrigin) return response(403)
-      if (!authorized(request, env.MCP_PILOT_TOKEN)) {
+      if (!anonymous && !authorized(request, env.MCP_PILOT_TOKEN)) {
         return response(401, { 'WWW-Authenticate': 'Bearer realm="MathBoard MCP pilot"' })
       }
       const hostname = new URL(serverOrigin).hostname
@@ -90,9 +95,18 @@ export default {
         route: '/mcp',
         allowedHostnames: [hostname],
         allowedOriginHostnames: [hostname],
-      }, preview ? {} : {
-        recordViewerEvent: createMcpAnalytics(env, request, ctx),
-        recordCommittedOperation: createMcpOperationAnalytics(env, request, ctx),
+      }, {
+        anonymous,
+        // A shared key bounds new-object attempts per Cloudflare location, even
+        // across different source IPs. The ordinary per-IP ingress budget still applies.
+        reserveAllocation: anonymous ? async () => {
+          const { success } = await env.MCP_ALLOCATION_RATE_LIMITER.limit({ key: 'allocation' })
+          return success === true
+        } : undefined,
+        ...(preview ? {} : {
+          recordViewerEvent: createMcpAnalytics(env, request, ctx),
+          recordCommittedOperation: createMcpOperationAnalytics(env, request, ctx),
+        }),
       })
     }
 
