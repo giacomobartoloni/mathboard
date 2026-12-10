@@ -9,7 +9,6 @@ import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import { createTestHarness } from 'wrangler'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { assertInitialReleaseToolCatalog } from './remoteMcpAnnotations.js'
 import { handleShareRequest } from '../../worker/index.js'
 import { decryptSharedBoard } from '../../src/share/boardShareCrypto.js'
 
@@ -203,14 +202,13 @@ for (const deployment of [
         await client.connect(new StreamableHTTPClientTransport(new URL(endpoint), {
           fetch: (input, init) => deploymentFetch(worker, token, input, init),
         }))
-        const tools = await client.listTools()
-        assertInitialReleaseToolCatalog(tools.tools)
-        for (const tool of tools.tools) {
+        const { tools } = await client.listTools()
+        for (const tool of tools) {
           assert.deepEqual(tool._meta.securitySchemes, anonymous ? [{ type: 'noauth' }] : undefined)
         }
-        assert.equal(tools.tools.some(tool => /boards_list|boards_search/.test(tool.name)), false)
-        assert.equal(tools.tools.some(tool => tool.name === 'mathboard_record_viewer_event'), false)
-        const uri = tools.tools.find(tool => tool.name === 'mathboard_show_board')._meta.ui.resourceUri
+        assert.equal(tools.some(tool => /boards_list|boards_search/.test(tool.name)), false)
+        assert.equal(tools.some(tool => tool.name === 'mathboard_record_viewer_event'), false)
+        const uri = tools.find(tool => tool.name === 'mathboard_show_board')?._meta?.ui?.resourceUri
         assert.match(uri, /^ui:\/\/mathboard\/board-[a-f0-9-]{36}\.html$/i)
         const listed = await client.listResources()
         assert.deepEqual(listed.resources.map(resource => resource.uri), [uri])

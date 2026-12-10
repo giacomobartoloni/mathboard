@@ -101,14 +101,16 @@ test('workerd R2 enforces conditional create and exactly one concurrent mutation
       command: { method: 'create', params: { spec: { type: 'formula', latex: 'x=2' } } } }),
   ])
 
-  assert.equal(outcomes.filter(outcome => outcome.status === 200).length, 1)
-  assert.equal(outcomes.filter(outcome => outcome.status === 409).length, 1)
+  assert.deepEqual(outcomes.map(outcome => outcome.status).sort(), [200, 409])
+  const winner = outcomes.find(outcome => outcome.status === 200).body
   assert.equal(outcomes.find(outcome => outcome.status === 409).body.error, 'board_conflict')
   await expectError({ action: 'mutate', ref: created.ref, expectedVersion,
     command: { method: 'create', params: { spec: { type: 'rect', width: 80, height: 40 } } } },
   'board_conflict', 409)
   const read = await request({ action: 'read', ref: created.ref })
-  assert.equal(read.body.document.objects.length, 1)
+  assert.equal(read.status, 200)
+  assert.equal(read.body.version, winner.version)
+  assert.deepEqual(read.body.document.objects, [winner.result])
 })
 
 test('semantically equivalent plot updates do not advance the encrypted ETag', async () => {

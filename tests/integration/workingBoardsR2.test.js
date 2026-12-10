@@ -117,21 +117,8 @@ test('working board lifecycle uses emulated R2, preserves expiry and publishes a
   assert.equal((await getShare(created.ref.id)).status, 404)
 })
 
-test('working-board concurrent edits and expired or tampered ciphertext are rejected', async () => {
-  const created = await createWorkingBoard(bucket, 'Concurrency')
-  const outcomes = await Promise.allSettled([
-    mutateWorkingBoard(bucket, created.ref, created.version, createFormula('x')),
-    mutateWorkingBoard(bucket, created.ref, created.version, createFormula('x^2')),
-  ])
-  const successes = outcomes.filter(outcome => outcome.status === 'fulfilled')
-  const failures = outcomes.filter(outcome => outcome.status === 'rejected')
-  assert.equal(successes.length, 1)
-  assert.equal(failures.length, 1)
-  assert.equal(failures[0].reason.code, 'board_conflict')
-  const state = await readWorkingBoard(bucket, created.ref)
-  assert.equal(state.version, successes[0].value.version)
-  assert.deepEqual(state.document.objects, [successes[0].value.result])
-
+test('working-board operations reject expired or tampered ciphertext', async () => {
+  const created = await createWorkingBoard(bucket, 'Invalid storage')
   // Seed invalid storage states through the emulator, not the application API.
   const path = workingPath(created.ref)
   const stored = await bucket.get(path)

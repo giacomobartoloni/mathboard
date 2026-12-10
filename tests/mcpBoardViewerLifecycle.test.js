@@ -603,8 +603,9 @@ test('teardown during a native fullscreen request prevents a later host request'
 })
 
 for (const state of ['newer render', 'component destruction']) {
-  test(`preflight rejection disposes materialized objects after ${state}`, async () => {
+  test(`preflight rejection disposes materialized objects after ${state}`, async t => {
     const viewer = makeViewer()
+    t.after(() => viewer.clearLoadingDeadline())
     const preflightStarted = deferred()
     const failPreflight = deferred()
     let disposeCount = 0
@@ -622,12 +623,19 @@ for (const state of ['newer render', 'component destruction']) {
 
     const pending = component.methods.renderDocument.call(viewer, boardDocument('Revision one'), 'R1')
     await preflightStarted.promise
-    if (state === 'component destruction') viewer.destroyed = true
-    viewer.renderGeneration += 1
+    if (state === 'component destruction') {
+      viewer.host = { events: new EventTarget() }
+      viewer.canvas.cancelRequestedRender = () => {}
+      viewer.canvas.dispose = async () => {}
+      await viewer.dispose()
+    } else {
+      viewer.invalidateRender()
+    }
     failPreflight.reject(new Error('stale_preflight_failure'))
     await pending
 
     assert.equal(disposeCount, 1)
+    assert.equal(viewer.loadingDeadlineTimer, null)
   })
 }
 
