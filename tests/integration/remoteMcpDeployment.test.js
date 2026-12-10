@@ -51,6 +51,8 @@ test('the candidate Wrangler configuration defaults to disabled, including match
   assert.equal(config.assets.run_worker_first, true)
   assert.equal(config.workers_dev, false)
   assert.equal(config.preview_urls, true)
+  assert.deepEqual(config.version_metadata, { binding: 'MCP_VERSION_METADATA' })
+  assert.deepEqual(config.previews.version_metadata, config.version_metadata)
   assert.equal(config.previews.vars.MCP_ENABLED, 'true')
   assert.equal(config.previews.vars.MCP_PREVIEW_MODE, 'true')
   assert.equal(config.previews.vars.MCP_ANALYTICS_ENABLED, 'false')
@@ -170,7 +172,11 @@ for (const deployment of [
         }))
         const tools = await client.listTools()
         assert.equal(tools.tools.some(tool => tool.name === 'mathboard_record_viewer_event'), false)
-        const read = await client.readResource({ uri: 'ui://mathboard/board.html' })
+        const uri = tools.tools.find(tool => tool.name === 'mathboard_show_board')._meta.ui.resourceUri
+        assert.match(uri, /^ui:\/\/mathboard\/board-[a-f0-9-]{36}\.html$/i)
+        const listed = await client.listResources()
+        assert.deepEqual(listed.resources.map(resource => resource.uri), [uri])
+        const read = await client.readResource({ uri })
         const resource = read.contents[0]
         assert.doesNotMatch(resource.text, /<base\b/i)
         assert.doesNotMatch(resource.text, /mathboard-mcp-analytics/)
