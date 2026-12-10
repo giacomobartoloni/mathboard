@@ -865,6 +865,11 @@ test('fit uses rendered overlay bounds in short, narrow, fullscreen, and variabl
   await page.setViewportSize({ width: 390, height: 300 })
   const viewer = await openQuadraticViewer(page, { embeddedHeight: 300 })
   const fit = viewer.getByRole('button', { name: 'Fit to board' })
+  const enterFullscreen = viewer.getByRole('button', { name: 'Enter fullscreen' })
+  // A short frame already resized during initialization must retain the
+  // host's display capabilities and theme across subsequent partial changes.
+  await expect(enterFullscreen).toBeVisible()
+  await expect(viewer.locator('main')).toHaveAttribute('data-theme', 'light')
 
   const shortSurface = await measureViewerSurface(viewer)
   expect(shortSurface.root.height).toBeCloseTo(300, 0)
@@ -875,6 +880,13 @@ test('fit uses rendered overlay bounds in short, narrow, fullscreen, and variabl
   await page.setViewportSize({ width: 330, height: 480 })
   await setEmbeddedViewerHeight(page, 480)
   await expect(viewer.getByRole('img', { name: 'Quadratic equations rendered board' })).toBeVisible()
+  await expect(enterFullscreen).toBeVisible()
+  await page.getByLabel('Theme').selectOption('dark')
+  await expect(viewer.locator('main')).toHaveAttribute('data-theme', 'dark')
+  await expect(enterFullscreen).toBeVisible()
+  await page.getByLabel('Theme').selectOption('light')
+  await expect(viewer.locator('main')).toHaveAttribute('data-theme', 'light')
+  await expect(enterFullscreen).toBeVisible()
   await fit.click()
   await waitForViewerCanvasRender(viewer.getByRole('img', { name: 'Quadratic equations rendered board' }))
   expectInkClearOfViewerControls(await measureViewerSurface(viewer))
