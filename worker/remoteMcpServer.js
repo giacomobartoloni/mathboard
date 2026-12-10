@@ -308,9 +308,9 @@ export function createRemoteMcpServer(env, requestUrl, {
 
   registerAppTool(server, 'mathboard_update', {
     title: 'Update a semantic board object',
-    description: 'Update supported semantic fields on a top-level object using an expected committed version.',
+    description: 'Replace supported semantic fields on a top-level object using an expected committed version. Previous field values are not recoverable through remote Undo.',
     inputSchema: updateInput,
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     _meta: modelTool(),
   }, runTool(async ({ ref, expectedVersion: version, objectId, patch }) => {
     const outcome = await mutateWorkingBoard(env.BOARD_SHARES, ref, version,
@@ -376,9 +376,9 @@ export function createRemoteMcpServer(env, requestUrl, {
 
   registerAppTool(server, 'mathboard_publish_share', {
     title: 'Open an editable MathBoard copy',
-    description: 'Publish an independently encrypted immutable share of exactly the viewer’s displayed committed version.',
+    description: 'Publish an independent encrypted snapshot of exactly the displayed committed version when the user requests Open in MathBoard. Anyone with the full link can import a copy; self-service revocation is unavailable.',
     inputSchema: publishInput,
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     _meta: appOnly(),
   }, runTool(async ({ ref, expectedVersion: version }) => {
     const denied = await allocationError()

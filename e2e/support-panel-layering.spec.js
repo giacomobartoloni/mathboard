@@ -36,7 +36,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await expect(analyticsCredit.locator('svg')).toBeVisible()
 
     const legalLinks = overlay.locator('.legal-links a')
-    await expect(legalLinks).toHaveCount(3)
+    await expect(legalLinks).toHaveCount(4)
+    const terms = overlay.getByRole('link', { name: 'Terms of Service' })
+    await expect(terms).toBeVisible()
+    await expect(terms).toHaveAttribute('href', '/terms-of-service.html')
+    await expect(terms).toHaveAttribute('target', '_blank')
     const linkRows = await legalLinks.evaluateAll((links) =>
       links.map((link) => Math.round(link.getBoundingClientRect().top)))
     expect(new Set(linkRows).size).toBeLessThan(3)

@@ -7,6 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 import test, { after, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { assertInitialReleaseToolCatalog } from './remoteMcpAnnotations.js'
 
 const endpoint = `${process.env.MCP_BASE_URL || 'http://127.0.0.1:8787'}/mcp`
 const boardRefPattern = { id: /^[A-Za-z0-9_-]{22}$/, key: /^[A-Za-z0-9_-]{43}$/ }
@@ -52,12 +53,7 @@ async function createBoard(title = 'Protocol fixture') {
 test('official Client initializes Streamable HTTP and discovers typed model and app-only tools', async () => {
   assert.ok(client.getServerVersion())
   const { tools } = await client.listTools()
-  const names = new Set(tools.map(tool => tool.name))
-  for (const name of [
-    'mathboard_help', 'mathboard_boards_create', 'mathboard_create_many', 'mathboard_update',
-    'mathboard_delete', 'mathboard_observe', 'mathboard_show_board', 'mathboard_get_document',
-    'mathboard_publish_share', 'mathboard_check_publication',
-  ]) assert.ok(names.has(name), `missing MCP tool ${name}`)
+  assertInitialReleaseToolCatalog(tools)
 
   const create = tools.find(tool => tool.name === 'mathboard_boards_create')
   const publish = tools.find(tool => tool.name === 'mathboard_publish_share')

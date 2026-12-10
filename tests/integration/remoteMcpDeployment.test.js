@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import { createTestHarness } from 'wrangler'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { assertInitialReleaseToolCatalog } from './remoteMcpAnnotations.js'
 import { handleShareRequest } from '../../worker/index.js'
 import { decryptSharedBoard } from '../../src/share/boardShareCrypto.js'
 
@@ -203,6 +204,7 @@ for (const deployment of [
           fetch: (input, init) => deploymentFetch(worker, token, input, init),
         }))
         const tools = await client.listTools()
+        assertInitialReleaseToolCatalog(tools.tools)
         for (const tool of tools.tools) {
           assert.deepEqual(tool._meta.securitySchemes, anonymous ? [{ type: 'noauth' }] : undefined)
         }
