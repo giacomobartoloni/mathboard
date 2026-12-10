@@ -38,11 +38,14 @@ async function deploymentFetch(worker, token, input, init) {
   const headers = new Headers(request.headers)
   if (token) headers.set('Authorization', 'Bearer ' + token)
   // Wrangler's Miniflare uses its own Request class; cross the boundary with primitives.
-  return worker.fetch(request.url, {
+  const response = await worker.fetch(request.url, {
     method: request.method,
     headers: Object.fromEntries(headers),
     body: request.body ? await request.arrayBuffer() : undefined,
   })
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'), null)
+  assert.equal(response.headers.get('Access-Control-Allow-Credentials'), null)
+  return response
 }
 
 test('the candidate Wrangler configuration defaults to disabled, including matching static assets', async () => {
@@ -138,6 +141,15 @@ for (const deployment of [
         method: 'POST', headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}), Origin: 'https://other.example' },
       })
       assert.equal(foreign.status, 403)
+      assert.equal(foreign.headers.get('Access-Control-Allow-Origin'), null)
+      const preflight = await worker.fetch(endpoint, {
+        method: 'OPTIONS', headers: {
+          Origin: 'https://other.example', 'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'content-type',
+        },
+      })
+      assert.equal(preflight.status, 403)
+      assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), null)
 
       const alternate = await worker.fetch('https://other.example/mcp', {
         method: 'POST', headers: token ? { Authorization: 'Bearer ' + token } : {},
