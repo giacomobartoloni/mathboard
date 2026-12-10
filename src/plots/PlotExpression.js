@@ -17,13 +17,13 @@ You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { ComputeEngine } from '@cortex-js/compute-engine'
+import { LatexSyntax } from '@cortex-js/compute-engine/latex-syntax'
 
 import { PlotError } from './PlotError.js'
 export { PlotError } from './PlotError.js'
 
 const fail = (code, message) => { throw new PlotError(code, message) }
-let engine
+let syntax
 const unary = { Negate: a => -a, Delimiter: a => a, Sqrt: Math.sqrt,
   Sin: Math.sin, Cos: Math.cos, Tan: Math.tan, Ln: Math.log, Log: Math.log10, Exp: Math.exp }
 const binary = { Subtract: (a, b) => a - b, Divide: (a, b) => b === 0 ? NaN : a / b,
@@ -59,9 +59,9 @@ function checkInput(latex) {
 export function parsePlotExpression(latex) {
   checkInput(latex)
   const normalizedLatex = latex.trim().replace(/^(?:y\s*|f\s*\(\s*x\s*\)\s*)=\s*/, '')
-  if (!engine) engine = new ComputeEngine()
+  if (!syntax) syntax = new LatexSyntax()
   let ast
-  try { ast = engine.parse(normalizedLatex, { canonical: false }).json }
+  try { ast = syntax.parse(normalizedLatex) }
   catch { fail('invalid_expression', 'LaTeX parsing failed') }
   let nodes = 0
   const guards = []
