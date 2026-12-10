@@ -134,16 +134,58 @@ test('remote build expands a short inline iframe and renders a plot in an extern
     const canvas = frame.getByRole('img', { name: 'External sandbox rendered board' })
     await expect(canvas).toBeVisible({ timeout: 30000 })
     await expect.poll(() => page.locator('iframe').evaluate(element => element.clientHeight)).toBeGreaterThanOrEqual(400)
-    const hasColor = rgb => canvas.evaluate((element, expected) => {
-      const pixels = element.getContext('2d').getImageData(0, 0, element.width, element.height).data
-      let count = 0
-      for (let i = 0; i < pixels.length; i += 4) {
-        if (pixels[i + 3] > 240 && expected.every((value, channel) => Math.abs(pixels[i + channel] - value) < 12)) count++
+    await expect(frame.getByRole('note')).toContainText('Formula: x^2-4=0')
+    await expect(frame.getByRole('note')).toContainText('Plot: y = x^2-4')
+    const measure = () => canvas.evaluate(async element => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const root = element.closest('main')
+      const bounds = node => {
+        const { x, y, width, height } = node.getBoundingClientRect()
+        return { x, y, width, height }
       }
-      return count
-    }, rgb)
-    await expect.poll(() => hasColor([198, 40, 40])).toBeGreaterThan(10)
-    await expect.poll(() => hasColor([37, 99, 235])).toBeGreaterThan(10)
+      const pixels = element.getContext('2d').getImageData(0, 0, element.width, element.height).data
+      const red = [198, 40, 40], blue = [37, 99, 235]
+      let redCount = 0, blueCount = 0, reddish = 0, bluish = 0, dark = 0, transparent = 0
+      const matches = (i, expected) => expected.every((value, channel) => Math.abs(pixels[i + channel] - value) < 12)
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] <= 240) { transparent++; continue }
+        if (matches(i, red)) redCount++
+        if (matches(i, blue)) blueCount++
+        if (pixels[i] > pixels[i + 1] + 20 && pixels[i] > pixels[i + 2] + 20) reddish++
+        if (pixels[i + 2] > pixels[i] + 20 && pixels[i + 2] > pixels[i + 1] + 20) bluish++
+        if (Math.max(pixels[i], pixels[i + 1], pixels[i + 2]) < 120) dark++
+      }
+      return {
+        redCount, blueCount, reddish, bluish, dark, transparent,
+        dpr: devicePixelRatio,
+        backing: { width: element.width, height: element.height },
+        canvas: bounds(element), root: bounds(root),
+        viewport: bounds(root.querySelector('.viewer__viewport')),
+        header: bounds(root.querySelector('.viewer__header')),
+        controls: bounds(root.querySelector('.zoom-panel')),
+        footer: bounds(root.querySelector('.viewer__footer')),
+        zoom: root.querySelector('.zoom-button.reset').textContent.trim(),
+        renderError: Boolean(root.querySelector('.viewer__status--error')),
+      }
+    })
+    let lastFrame
+    try {
+      await expect.poll(async () => {
+        lastFrame = await measure()
+        return Math.min(lastFrame.redCount, lastFrame.blueCount)
+      }).toBeGreaterThan(10)
+    } catch (error) {
+      // Report aggregate geometry/paint only; never emit capabilities or tool payloads.
+      const automatic = lastFrame
+      await frame.getByRole('button', { name: 'Fit to board' }).click()
+      const afterFit = await measure()
+      throw new Error(`${error.message}\nExternal sandbox diagnostics: ${JSON.stringify({
+        automatic, afterFit, blobWorker: workerUrls.some(url => url.startsWith('blob:' + sandboxOrigin)),
+        pageErrorCount: errors.length,
+      })}`)
+    }
+    expect(lastFrame.redCount).toBeGreaterThan(10)
+    expect(lastFrame.blueCount).toBeGreaterThan(10)
     expect(workerUrls.some(url => url.startsWith('blob:' + sandboxOrigin))).toBe(true)
     expect(errors).toEqual([])
     await bridge.teardownResource({})
