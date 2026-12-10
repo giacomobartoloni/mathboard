@@ -50,5 +50,8 @@
   "observability": {
     "enabled": false
   },
-  "send_metrics": false
+  "send_metrics": false,
+  "version_metadata": {
+    "binding": "MCP_VERSION_METADATA"
+  }
 }
