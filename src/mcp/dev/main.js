@@ -108,6 +108,15 @@ function showStatus(message, failed = false) {
   status.classList.toggle('host-status--error', failed)
 }
 
+// The local host deliberately owns a fixed iframe size (including compact test layouts).
+function syncContainerDimensions() {
+  const { width, height } = proxyFrame.getBoundingClientRect()
+  if (bridge && width > 0 && height > 0) {
+    bridge.setHostContext({ containerDimensions: { width, height } })
+  }
+}
+new ResizeObserver(syncContainerDimensions).observe(viewerShell)
+
 function syncDisplayMode() {
   const mode = document.fullscreenElement && viewerShell.contains(document.fullscreenElement) ? 'fullscreen' : 'inline'
   displayChoice.value = mode
@@ -277,6 +286,7 @@ async function startSandbox(showResult, ref) {
   }
   nextBridge.oninitialized = async () => {
     if (bridge !== nextBridge) return
+    syncContainerDimensions()
     await nextBridge.sendToolInput({ arguments: { ref } })
     if (bridge !== nextBridge) return
     if (viewerResponseChoice.value === 'cancel-initial-result') {
