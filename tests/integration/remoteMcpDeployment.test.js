@@ -86,7 +86,7 @@ test('the deployment build contains only viewer HTML and first-party assets', as
   assert.deepEqual(await readdir(new URL('mcp/', root)), ['viewer.html'])
   const html = await readFile(new URL('mcp/viewer.html', root), 'utf8')
   assert.match(html, /MathBoard viewer/)
-  assert.match(html, /src="\/assets\/[^"]+\.js"/)
+  assert.match(html, /src="\.\.\/assets\/[^"]+\.js"/)
   assert.doesNotMatch(html, /dev-host|proxy\.html|\/src\/mcp\/viewer/)
 })
 
@@ -146,7 +146,7 @@ for (const deployment of [
       assert.equal(asset.headers.get('Access-Control-Allow-Origin'), '*')
       assert.equal(asset.headers.get('Access-Control-Allow-Credentials'), null)
       const html = await asset.text()
-      const modulePath = /src="(\/assets\/[^"]+\.js)"/.exec(html)?.[1]
+      const modulePath = /src="\.\.(\/assets\/[^"]+\.js)"/.exec(html)?.[1]
       assert.ok(modulePath)
       const moduleResponse = await worker.fetch(mcpOrigin + modulePath, { headers: { Origin: 'null' } })
       assert.equal(moduleResponse.status, 200)
@@ -171,10 +171,21 @@ for (const deployment of [
         const tools = await client.listTools()
         assert.equal(tools.tools.some(tool => tool.name === 'mathboard_record_viewer_event'), false)
         const read = await client.readResource({ uri: 'ui://mathboard/board.html' })
-        assert.ok(read.contents[0].text.includes('<base href="' + mcpOrigin + '/">'))
-        assert.doesNotMatch(read.contents[0].text, /mathboard-mcp-analytics/)
-        assert.deepEqual(read.contents[0]._meta.ui.csp.resourceDomains, [mcpOrigin])
-        assert.deepEqual(read.contents[0]._meta.ui.csp.baseUriDomains, [mcpOrigin])
+        const resource = read.contents[0]
+        assert.doesNotMatch(resource.text, /<base\b/i)
+        assert.doesNotMatch(resource.text, /mathboard-mcp-analytics/)
+        assert.deepEqual(resource._meta.ui.csp, { resourceDomains: [mcpOrigin] })
+        const refs = [...resource.text.matchAll(/\b(?:src|href)="([^"]+)"/g)].map(match => match[1])
+        assert.ok(refs.some(url => url.endsWith('.js')))
+        assert.ok(refs.some(url => url.endsWith('.css')))
+        // Every entry asset must resolve independently of the external host document URL.
+        for (const url of refs) {
+          assert.ok(url.startsWith(mcpOrigin + '/assets/'))
+          const response = await worker.fetch(url, { headers: { Origin: 'https://sandbox.example' } })
+          assert.equal(response.status, 200)
+          assert.equal(response.headers.get('Access-Control-Allow-Origin'), '*')
+          await response.body.cancel()
+        }
 
         const call = async (name, args, modelOnly = false) => {
           const result = await client.callTool({ name, arguments: args })
