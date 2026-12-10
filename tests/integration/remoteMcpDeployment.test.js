@@ -339,3 +339,16 @@ test('misconfigured Preview returns fixed diagnostic categories without leaking 
     assert.equal(asset.headers.get('X-MathBoard-Preview-Config'), null)
   })
 })
+
+test('anonymous Preview fails closed without allocation rate limiting', async () => {
+  const invalidConfig = new URL('./wrangler.mcp-anonymous-invalid.json', import.meta.url)
+  const origin = anonymousPreviewFixture.vars.MCP_PREVIEW_ORIGIN
+  await withWorker(invalidConfig, async worker => {
+    const response = await worker.fetch(origin + '/mcp')
+    assert.equal(response.status, 503)
+    assert.equal(response.headers.get('X-MathBoard-Preview-Config'), 'allocation-rate-limit')
+    assert.equal(response.headers.get('WWW-Authenticate'), null)
+    assert.equal(await response.text(), '')
+    assert.equal((await worker.fetch(origin + '/mcp/viewer.html')).status, 503)
+  })
+})
