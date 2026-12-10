@@ -170,6 +170,8 @@ test('board tool input keeps refresh unavailable until its first result arrives'
   })
 
   assert.equal(viewer.loading, true)
+  assert.match(viewer.status, /Waiting for the host/)
+  viewer.onToolCancelled()
 })
 
 test('viewer uses the native 40-unit themed grid as its canvas background', () => {
@@ -926,4 +928,96 @@ test('viewer disposal invalidates publication, aborts the active render and disp
   assert.equal(viewer.publication.status, 'idle')
   assert.equal(disconnected, 1)
   assert.equal(disposed, 1)
+})
+
+
+test('missing host result expires and refresh recovers without accepting the late notification', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const viewer = makeViewer()
+  viewer.host = { app: { callServerTool: async () => ({
+    structuredContent: { document: boardDocument('Recovered'), version: 'R2' },
+  }) } }
+  viewer.onToolInput({ detail: { arguments: { ref: viewer.boardRef } } })
+  t.mock.timers.tick(19999)
+  assert.equal(viewer.loading, true)
+  t.mock.timers.tick(1)
+  assert.equal(viewer.loading, false)
+  assert.equal(viewer.statusIsError, true)
+  assert.match(viewer.status, /host did not deliver.*Refresh/i)
+  await viewer.refresh()
+  assert.equal(viewer.displayedVersion, 'R2')
+  await viewer.onToolResult({ detail: {
+    structuredContent: { document: boardDocument('Late'), version: 'R1' },
+  } })
+  viewer.onToolCancelled()
+  assert.equal(viewer.title, 'Recovered')
+  assert.equal(viewer.displayedVersion, 'R2')
+  assert.equal(viewer.loading, false)
+  viewer.onToolInput({ detail: { arguments: { ref: viewer.boardRef } } })
+  await viewer.onToolResult({ detail: {
+    structuredContent: { document: boardDocument('Next'), version: 'R3' },
+  } })
+  assert.equal(viewer.displayedVersion, 'R3')
+  assert.equal(viewer.loadingDeadlineTimer, null)
+})
+
+test('stalled refresh releases loading and cannot overwrite a successful retry', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const viewer = makeViewer()
+  const response = deferred()
+  viewer.host = { app: { callServerTool: () => response.promise } }
+  const pending = viewer.refresh()
+  t.mock.timers.tick(20000)
+  assert.equal(viewer.loading, false)
+  assert.match(viewer.status, /refresh did not respond/)
+  viewer.host.app.callServerTool = async () => ({
+    structuredContent: { document: boardDocument('Retry'), version: 'R2' },
+  })
+  await viewer.refresh()
+  response.resolve({ structuredContent: { document: boardDocument('Late'), version: 'R1' } })
+  await pending
+  assert.equal(viewer.displayedVersion, 'R2')
+  assert.equal(viewer.loadingDeadlineTimer, null)
+})
+
+test('stalled dependency preparation aborts the obsolete generation and permits recovery', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const viewer = makeViewer()
+  const preparation = deferred()
+  let signal
+  viewer.prepareRenderDependencies = (_, currentSignal) => {
+    signal = currentSignal
+    return preparation.promise
+  }
+  const pending = viewer.renderDocument(boardDocument('Stalled'), 'R1')
+  assert.match(viewer.status, /Loading rendering dependencies/)
+  t.mock.timers.tick(30000)
+  assert.equal(viewer.loading, false)
+  assert.equal(signal.aborted, true)
+  assert.match(viewer.status, /timed out \(dependencies\)/)
+  viewer.prepareRenderDependencies = async () => null
+  viewer.host = { app: { callServerTool: async () => ({
+    structuredContent: { document: boardDocument('Recovered'), version: 'R2' },
+  }) } }
+  await viewer.refresh()
+  preparation.resolve(null)
+  await pending
+  assert.equal(viewer.displayedVersion, 'R2')
+  assert.equal(viewer.title, 'Recovered')
+  assert.equal(viewer.loadingDeadlineTimer, null)
+})
+
+test('successful rendering clears the watchdog and cannot be expired later', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const viewer = makeViewer()
+  viewer.onToolInput({ detail: { arguments: { ref: viewer.boardRef } } })
+  await viewer.onToolResult({ detail: {
+    structuredContent: { document: boardDocument('Ready'), version: 'R1' },
+  } })
+  const status = viewer.status
+  t.mock.timers.tick(60000)
+  assert.equal(viewer.loading, false)
+  assert.equal(viewer.status, status)
+  assert.equal(viewer.displayedVersion, 'R1')
+  assert.equal(viewer.loadingDeadlineTimer, null)
 })

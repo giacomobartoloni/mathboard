@@ -82,6 +82,9 @@ import ZoomPanel from '../../components/ZoomPanel.vue'
 import { buildFormulaFromSemanticSpec } from '../../formulas/buildFormulaFromSemanticSpec.js'
 import { createRenderTimings } from './renderTimings.js'
 
+const HOST_RESULT_TIMEOUT_MS = 20000
+const RENDER_TIMEOUT_MS = 30000
+
 async function loadPlotBuilder() {
   // Start independent imports together. The sandbox still needs a Blob worker.
   const [{ buildPlotObject }, worker] = await Promise.all([
@@ -140,6 +143,9 @@ export default {
       publication: { status: 'idle' },
       renderGeneration: 0,
       renderAbortController: null,
+      loadingDeadlineTimer: null,
+      loadingPhase: '',
+      ignoreLateToolResult: false,
       capabilityGeneration: 0,
       resizeObserver: null,
       panState: null,
@@ -215,7 +221,37 @@ export default {
       canvas?.cancelRequestedRender()
       await canvas?.dispose()
     },
+    clearLoadingDeadline() {
+      clearTimeout(this.loadingDeadlineTimer)
+      this.loadingDeadlineTimer = null
+      this.loadingPhase = ''
+    },
+    setLoadingPhase(phase, message) {
+      this.loadingPhase = phase
+      this.setStatus(message)
+    },
+    watchLoading(generation, kind, timeoutMs, onTimeout) {
+      this.clearLoadingDeadline()
+      this.loadingPhase = kind
+      this.loadingDeadlineTimer = setTimeout(() => {
+        if (this.destroyed || generation !== this.renderGeneration || !this.loading) return
+        const phase = this.loadingPhase
+        // A host result has no request ID at this boundary. Do not let a late
+        // result from an expired wait replace the explicit recovery read.
+        if (kind === 'host') this.ignoreLateToolResult = true
+        onTimeout?.()
+        this.invalidateRender()
+        this.loading = false
+        const message = kind === 'host'
+          ? 'The host did not deliver the board result in time.'
+          : kind === 'refresh'
+            ? 'The board refresh did not respond in time.'
+            : `Board rendering timed out (${phase}).`
+        this.setStatus(`${message} ${this.hasBoard ? this.retainedFrameMessage() + ' ' : ''}Refresh to try again.`, true)
+      }, timeoutMs)
+    },
     invalidateRender() {
+      this.clearLoadingDeadline()
       this.renderAbortController?.abort()
       this.renderAbortController = null
       return ++this.renderGeneration
@@ -343,12 +379,15 @@ export default {
         this.publication = { status: 'idle' }
         this.setStatus('Loading the selected working board…')
       }
-      this.invalidateRender()
+      const generation = this.invalidateRender()
+      this.ignoreLateToolResult = false
       this.loading = true
       this.boardRef = { id: ref.id, key: ref.key }
+      this.watchLoading(generation, 'host', HOST_RESULT_TIMEOUT_MS)
+      this.setStatus('Waiting for the host board result…')
     },
     async onToolResult(event) {
-      if (this.destroyed || !this.boardRef) return
+      if (this.destroyed || !this.boardRef || this.ignoreLateToolResult) return
       const result = event.detail
       if (result?.isError) {
         this.invalidateRender()
@@ -366,7 +405,7 @@ export default {
       await this.renderDocument(value.document, value.version)
     },
     onToolCancelled() {
-      if (this.destroyed) return
+      if (this.destroyed || this.ignoreLateToolResult) return
       this.invalidateRender()
       this.loading = false
       this.setStatus(this.hasBoard
@@ -390,6 +429,18 @@ export default {
         ? 'The last successfully rendered board is still displayed.'
         : 'Previous board data is retained, but a valid canvas frame is unavailable. Refresh to try again.'
     },
+    async prepareRenderDependencies(document, signal) {
+      signal.throwIfAborted()
+      const types = collectRenderTypes(document.objects)
+      // Warm only engines needed by the validated document. Materialization
+      // remains sequential; no unbounded worker fanout.
+      const [, builder] = await Promise.all([
+        types.has('formula') ? this.services.formulaRenderer.prepare() : null,
+        types.has('plot') ? loadPlotBuilder() : null,
+      ])
+      signal.throwIfAborted()
+      return builder
+    },
     async renderDocument(rawDocument, version, phase = 'initial') {
       if (this.destroyed) return
       const generation = this.invalidateRender()
@@ -397,36 +448,42 @@ export default {
       this.renderAbortController = controller
       const { signal } = controller
       this.loading = true
-      this.setStatus('Preparing committed board…')
       let prepared
       let previousState
       let plotBuilder
       const timings = createRenderTimings()
+      this.watchLoading(generation, 'render', RENDER_TIMEOUT_MS, () => {
+        timings.publish()
+        this.recordAnalytics(E.MCP_VIEWER_RENDER_FAILED, { phase })
+        if (phase === 'refresh') this.recordAnalytics(E.MCP_VIEWER_REFRESHED, { outcome: 'failure' })
+      })
+      this.setLoadingPhase('validation', 'Preparing committed board…')
       try {
         prepared = await timings.time('materialize', () => materializeBoardDocument(rawDocument, {
           prepare: document => timings.time('dependencies', async () => {
+            this.setLoadingPhase('dependencies', 'Loading rendering dependencies…')
+            plotBuilder = await this.prepareRenderDependencies(document, signal)
             signal.throwIfAborted()
-            const types = collectRenderTypes(document.objects)
-            // Warm only the engines required by the validated document. Formula
-            // typesetting itself remains sequential; no unbounded worker fanout.
-            const [, builder] = await Promise.all([
-              types.has('formula') ? this.services.formulaRenderer.prepare() : null,
-              types.has('plot') ? loadPlotBuilder() : null,
-            ])
-            signal.throwIfAborted()
-            plotBuilder = builder
+            this.setLoadingPhase('materialize', 'Preparing board objects…')
           }),
           beforeNode: () => signal.throwIfAborted(),
-          buildPlot: spec => timings.time('plot', () => plotBuilder(spec, signal)),
-          buildFormula: spec => timings.time('formula', () => buildFormulaFromSemanticSpec(spec, {
-            render: input => this.services.formulaRenderer.render(input),
-            defaultInk: BOARD_THEMES[this.themeName].defaultInk,
-          })),
+          buildPlot: spec => timings.time('plot', () => {
+            this.setLoadingPhase('plot', 'Rendering graph…')
+            return plotBuilder(spec, signal)
+          }),
+          buildFormula: spec => timings.time('formula', () => {
+            this.setLoadingPhase('formula', 'Rendering formula…')
+            return buildFormulaFromSemanticSpec(spec, {
+              render: input => this.services.formulaRenderer.render(input),
+              defaultInk: BOARD_THEMES[this.themeName].defaultInk,
+            })
+          }),
         }))
         if (generation !== this.renderGeneration || this.destroyed) {
           this.disposeObjects(prepared.objects)
           return
         }
+        this.setLoadingPhase('preflight', 'Checking board rendering…')
         await timings.time('preflight', () => this.preflightRender(prepared.objects))
         // Fit the committed frame without reserving space for the transient loading message.
         if (generation === this.renderGeneration && !this.destroyed) this.setStatus('')
@@ -515,7 +572,10 @@ export default {
             : `Refresh failed. ${this.retainedFrameMessage()}${category}`
           : `This board could not be rendered. Check its formulas and plots, then refresh.${category}`, true)
       } finally {
-        if (generation === this.renderGeneration && !this.destroyed) timings.publish()
+        if (generation === this.renderGeneration && !this.destroyed) {
+          this.clearLoadingDeadline()
+          timings.publish()
+        }
         if (this.renderAbortController === controller) this.renderAbortController = null
       }
     },
@@ -671,12 +731,15 @@ export default {
     async refresh() {
       if (this.destroyed || !this.boardRef || this.loading) return
       const requestRef = { id: this.boardRef.id, key: this.boardRef.key }
-      const requestGeneration = this.renderGeneration
+      const requestGeneration = this.invalidateRender()
       const requestIsCurrent = () => !this.destroyed
         && requestGeneration === this.renderGeneration
         && this.boardRef?.id === requestRef.id
         && this.boardRef?.key === requestRef.key
       this.loading = true
+      this.watchLoading(requestGeneration, 'refresh', HOST_RESULT_TIMEOUT_MS, () => {
+        this.recordAnalytics(E.MCP_VIEWER_REFRESHED, { outcome: 'failure' })
+      })
       this.setStatus('Refreshing the latest committed version…')
       try {
         const result = await this.host.app.callServerTool({
@@ -702,6 +765,8 @@ export default {
         this.setStatus(this.hasBoard
           ? `Refresh failed. ${this.retainedFrameMessage()}`
           : 'The board could not be refreshed.', true)
+      } finally {
+        if (requestIsCurrent()) this.clearLoadingDeadline()
       }
     },
     publishedLinkFor(version) {
