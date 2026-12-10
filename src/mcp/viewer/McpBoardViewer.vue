@@ -80,6 +80,27 @@ import { BOARD_THEMES, cycleBoardTheme, normalizeBoardTheme, uiThemeForBoardThem
 import MathBoardWordmark from '../../components/MathBoardWordmark.vue'
 import ZoomPanel from '../../components/ZoomPanel.vue'
 import { buildFormulaFromSemanticSpec } from '../../formulas/buildFormulaFromSemanticSpec.js'
+import { createRenderTimings } from './renderTimings.js'
+
+async function loadPlotBuilder() {
+  // Start independent imports together. The sandbox still needs a Blob worker.
+  const [{ buildPlotObject }, worker] = await Promise.all([
+    import('../../plots/buildPlotObject.js'),
+    import.meta.env.MODE === 'mcp' ? import('../../plots/plot.worker.js?worker&inline') : null,
+  ])
+  return (spec, signal) => buildPlotObject(spec, {
+    signal,
+    ...(worker ? { createWorker: () => new worker.default() } : {}),
+  })
+}
+
+function collectRenderTypes(nodes, types = new Set()) {
+  for (const node of nodes) {
+    types.add(node.type)
+    if (node.type === 'group') collectRenderTypes(node.objects, types)
+  }
+  return types
+}
 
 export default {
   name: 'McpBoardViewer',
@@ -379,28 +400,34 @@ export default {
       this.setStatus('Preparing committed board…')
       let prepared
       let previousState
+      let plotBuilder
+      const timings = createRenderTimings()
       try {
-        prepared = await materializeBoardDocument(rawDocument, {
+        prepared = await timings.time('materialize', () => materializeBoardDocument(rawDocument, {
+          prepare: document => timings.time('dependencies', async () => {
+            signal.throwIfAborted()
+            const types = collectRenderTypes(document.objects)
+            // Warm only the engines required by the validated document. Formula
+            // typesetting itself remains sequential; no unbounded worker fanout.
+            const [, builder] = await Promise.all([
+              types.has('formula') ? this.services.formulaRenderer.prepare() : null,
+              types.has('plot') ? loadPlotBuilder() : null,
+            ])
+            signal.throwIfAborted()
+            plotBuilder = builder
+          }),
           beforeNode: () => signal.throwIfAborted(),
-          buildPlot: async spec => {
-            const { buildPlotObject } = await import('../../plots/buildPlotObject.js')
-            // The external MCP sandbox cannot construct a cross-origin Worker.
-            if (import.meta.env.MODE === 'mcp') {
-              const { default: PlotWorker } = await import('../../plots/plot.worker.js?worker&inline')
-              return buildPlotObject(spec, { signal, createWorker: () => new PlotWorker() })
-            }
-            return buildPlotObject(spec, { signal })
-          },
-          buildFormula: spec => buildFormulaFromSemanticSpec(spec, {
+          buildPlot: spec => timings.time('plot', () => plotBuilder(spec, signal)),
+          buildFormula: spec => timings.time('formula', () => buildFormulaFromSemanticSpec(spec, {
             render: input => this.services.formulaRenderer.render(input),
             defaultInk: BOARD_THEMES[this.themeName].defaultInk,
-          }),
-        })
+          })),
+        }))
         if (generation !== this.renderGeneration || this.destroyed) {
           this.disposeObjects(prepared.objects)
           return
         }
-        await this.preflightRender(prepared.objects)
+        await timings.time('preflight', () => this.preflightRender(prepared.objects))
         // Fit the committed frame without reserving space for the transient loading message.
         if (generation === this.renderGeneration && !this.destroyed) this.setStatus('')
         await this.$nextTick()
@@ -421,6 +448,7 @@ export default {
         const boardId = this.boardRef?.id || ''
         const preserveViewport = phase === 'refresh' && this.displayedBoardId === boardId
           && Boolean(this.displayedVersion)
+        const commitDone = timings.start('commit')
         previousState = {
           objects: this.objects,
           zoom: this.zoom,
@@ -448,6 +476,7 @@ export default {
         this.disposeObjects(previousState.objects)
         this.loading = false
         this.setStatus(prepared.objects.length ? '' : 'This board has no objects yet.')
+        commitDone()
         this.recordAnalytics(E.MCP_VIEWER_OPENED)
         if (phase === 'refresh') this.recordAnalytics(E.MCP_VIEWER_REFRESHED, { outcome: 'success' })
       } catch (error) {
@@ -486,6 +515,7 @@ export default {
             : `Refresh failed. ${this.retainedFrameMessage()}${category}`
           : `This board could not be rendered. Check its formulas and plots, then refresh.${category}`, true)
       } finally {
+        if (generation === this.renderGeneration && !this.destroyed) timings.publish()
         if (this.renderAbortController === controller) this.renderAbortController = null
       }
     },
