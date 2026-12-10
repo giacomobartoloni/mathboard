@@ -237,7 +237,12 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
     pendingConsoleCaptures.push(Promise.all(message.args().map(argument =>
       argument.jsonValue().catch(() => '[unserializable]')))
       .then(argumentsList => consoleMessages.push(JSON.stringify(argumentsList))))
-    if (message.type() === 'error') consoleErrors.push(message.text())
+    if (message.type() === 'error') {
+      consoleErrors.push({
+        text: message.text(),
+        fromMcpEndpoint: message.location().url === `${hostOrigin}/mcp`,
+      })
+    }
   })
   page.on('pageerror', error => pageErrors.push(error.message))
   page.on('response', response => {
@@ -293,7 +298,7 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
       text: safeDiagnostic(await frame.locator('body').innerText().catch(() => '')),
     })))
     throw new Error(`${error.message}\nBrowser diagnostics: ${JSON.stringify({
-      consoleErrors: consoleErrors.map(safeDiagnostic),
+      consoleErrors: consoleErrors.map(error => safeDiagnostic(error.text)),
       pageErrors: pageErrors.map(safeDiagnostic),
       failedAssets,
       badResponses,
@@ -722,15 +727,21 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   expect(expectedStatelessGet).toHaveLength(1)
   expect(badResponses.filter(response => !(response.path === '/mcp'
     && response.method === 'GET' && response.status === 405))).toEqual([])
-  const chromium405Messages = consoleErrors.filter(message =>
-    message === 'Failed to load resource: the server responded with a status of 405 (Method Not Allowed)')
-  // Chromium may omit the console diagnostic for the expected HTTP response.
-  // The network assertion above still requires exactly one stateless GET 405.
-  expect(chromium405Messages.length).toBeLessThanOrEqual(expectedStatelessGet.length)
-  expect(consoleErrors.filter(message =>
-    message !== 'Failed to load resource: the server responded with a status of 405 (Method Not Allowed)').length).toBe(0)
   await Promise.all(pendingConsoleCaptures)
   const sensitiveValues = [workingRef?.id, workingRef?.key, shareLink, new URL(shareLink).hash, shareId, shareKey].filter(Boolean)
+  // Browser resource diagnostics can omit the HTTP reason phrase (or the
+  // entire diagnostic). Only allow the fixed 405 message from this endpoint,
+  // bounded by the independently asserted stateless GET response.
+  const isExpected405Diagnostic = error => error.fromMcpEndpoint
+    && /^Failed to load resource: the server responded with a status of 405(?: \((?:Method Not Allowed)?\))?$/.test(error.text)
+  const chromium405Messages = consoleErrors.filter(isExpected405Diagnostic)
+  const unexpectedConsoleErrors = consoleErrors.filter(error => !isExpected405Diagnostic(error))
+  expect(chromium405Messages.length).toBeLessThanOrEqual(expectedStatelessGet.length)
+  const diagnostic = unexpectedConsoleErrors.slice(0, 5).map(error => {
+    const redacted = sensitiveValues.reduce((value, secret) => value.replaceAll(secret, '[redacted]'), error.text)
+    return { fromMcpEndpoint: error.fromMcpEndpoint, text: safeDiagnostic(redacted).slice(0, 500) }
+  })
+  expect(unexpectedConsoleErrors.length, `Unexpected console errors (redacted): ${JSON.stringify(diagnostic)}`).toBe(0)
   const leakedConsoleMessageCount = consoleMessages.filter(message =>
     sensitiveValues.some(value => message.includes(value))).length
   expect(leakedConsoleMessageCount).toBe(0)
