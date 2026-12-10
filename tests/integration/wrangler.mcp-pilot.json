@@ -12,7 +12,8 @@
     "MCP_SERVER_ORIGIN": "https://mcp.mathboard.test",
     "MCP_VIEWER_ORIGIN": "https://mcp.mathboard.test",
     "MATHBOARD_APP_ORIGIN": "https://editor.mathboard.test",
-    "MCP_PILOT_TOKEN": "synthetic_mcp_test_token_not_a_secret_01"
+    "MCP_PILOT_TOKEN": "synthetic_mcp_test_token_not_a_secret_01",
+    "MCP_AUTH_MODE": "pilot"
   },
   "assets": {
     "directory": "../../dist-mcp",
