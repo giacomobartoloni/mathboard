@@ -195,6 +195,14 @@ test('remote build expands a short inline iframe and renders a plot in an extern
     expect(lastFrame.renderError).toBe(false)
     expect(workerUrls.some(url => url.startsWith('blob:' + sandboxOrigin))).toBe(true)
     expect(errors).toEqual([])
+    const timings = await canvas.evaluate(() => performance.getEntriesByType('measure')
+      .filter(entry => entry.name.startsWith('mathboard.viewer.'))
+      .map(entry => ({ phase: entry.name, ms: Math.round(entry.duration) })))
+    for (const phase of ['dependencies', 'formula', 'plot', 'materialize', 'preflight', 'commit', 'total']) {
+      expect(timings.some(entry => entry.phase === 'mathboard.viewer.' + phase && entry.ms >= 0)).toBe(true)
+    }
+    // Synthetic timing evidence only; no hard wall-clock budget on shared CI runners.
+    console.info('External sandbox render timings (ms):', JSON.stringify(timings))
     await bridge.teardownResource({})
   } finally {
     await bridge?.close()
