@@ -119,6 +119,24 @@ The live Cloudflare build, static viewer HTML and Inspector resource read agreed
 
 Verify privacy, logs/observability settings (including provider/host logs), rate limits, R2 expiry and cost abuse, concurrent mutations, exact-version handoff and synthetic end-to-end rendering in external hosts. Keep the PR draft and public ingress disabled until the separate gates are satisfied. The Worker and delegated AI host can access plaintext during tool processing; this is not end-to-end encryption against either.
 
+## Viewer performance acceptance
+
+The owner observed correct inline formula and plot rendering in ChatGPT (78% fit) but reported a perceptible delay before objects became visible. The host's displayed agent processing time is not the viewer render duration. Baseline remote build at ac503e11: viewer 721.34 kB (219.39 kB gzip), MathJax engine 1392.43 kB (481.77 kB gzip), inline plot worker wrapper 5525.91 kB (1653.18 kB gzip), plot builder 4.74 kB (2.01 kB gzip). These are build sizes, not measured browser transfer or CPU time.
+
+After semantic validation, prepare only dependencies required by the document, concurrently for formula and plot, with the plot builder and inline worker imports started together. Keep actual formula/plot materialization sequential, cancellation/generation checks, the staging preflight, commit/rollback, semantic document format, theme behavior and Blob worker isolation. No worker pool or persistent geometry cache. The plot parser candidate uses Cortex's standalone LaTeX syntax entry, not a bespoke parser or a different numerical evaluator. Keep the pinned dependency and grammar validation, finite-domain guards and sampler limits unchanged. Full numerical and rejection regressions (including desktop packaged smoke) must pass; verify actual bundle reduction from the new build log rather than assuming it. If standalone raw AST behavior differs, resolve the compatibility gap before release.
+
+For local diagnosis in the viewer iframe's browser console (select the actual sandbox frame):
+
+```js
+performance.getEntriesByType('measure')
+  .filter(entry => entry.name.startsWith('mathboard.viewer.'))
+  .map(({ name, duration }) => ({ name, ms: Math.round(duration) }))
+```
+
+Measures cover dependency preparation, individual formula/plot materialization (up to 100 each), total materialization, preflight, synchronous commit and total render attempt from receipt of the document. Phases overlap/nest; do not sum them all. The latest completed current attempt replaces prior measures; obsolete renders cannot publish them. No board ID, capability, content, user/host identity, URLs or outbound timing telemetry. A failed attempt can have a subset of phases. These entries do not include initial viewer bundle download, host scheduling, tool execution, network latency before the document arrives or browser compositor presentation; use DevTools Network/Performance separately. The synthetic external-sandbox test captures numeric timing evidence after actual chromatic paint without a hard wall-clock gate on shared CI runners.
+
+Compare cold (new iframe, browser cache disabled if feasible) and warm refresh on the same small synthetic formula + plot board, with identical host/browser/network conditions. Proposed initial targets: warm formula <200 ms, warm plot <500 ms, cold document-to-commit <2 s, unchanged refresh <100 ms (the latter is not implemented as a fast path in this increment). These are hypotheses, not a guarantee. Keep real host manual acceptance and exact-head CI separate; inspect phase timings and asset transfer before further optimization. Do not remove atomicity or use UI-thread plot evaluation merely to improve latency.
+
 ## Analytics gate (default off)
 
 Remote viewer analytics uses an app-only `mathboard_record_viewer_event` tool over the existing MCP transport. The Worker advertises it and marks the resource HTML only when collection is enabled, on the exact canonical origin, with a limiter and request execution context. Local harnesses and synthetic deployments cannot send. The tool has an external side effect, not read-only; verify host approval UX and policy before enabling it. App-only visibility is not authorization. The Worker additionally drops requests exposing DNT or GPC; the viewer checks exposed browser DNT/GPC/offline signals. Missing signals are not consent.
