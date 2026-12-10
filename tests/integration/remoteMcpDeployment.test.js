@@ -17,6 +17,10 @@ const fixtureConfig = new URL('./wrangler.mcp-pilot.json', import.meta.url)
 const previewConfig = new URL('./wrangler.mcp-preview.json', import.meta.url)
 const fixture = JSON.parse(await readFile(fixtureConfig, 'utf8'))
 const previewFixture = JSON.parse(await readFile(previewConfig, 'utf8'))
+const anonymousConfig = new URL('./wrangler.mcp-anonymous.json', import.meta.url)
+const anonymousPreviewConfig = new URL('./wrangler.mcp-anonymous-preview.json', import.meta.url)
+const anonymousFixture = JSON.parse(await readFile(anonymousConfig, 'utf8'))
+const anonymousPreviewFixture = JSON.parse(await readFile(anonymousPreviewConfig, 'utf8'))
 
 async function withWorker(configPath, callback) {
   const harness = createTestHarness({ root: process.cwd(), workers: [{ configPath }] })
@@ -28,11 +32,11 @@ async function withWorker(configPath, callback) {
   }
 }
 
-async function authenticatedFetch(worker, token, input, init) {
+async function deploymentFetch(worker, token, input, init) {
   // All SDK requests are routed to isolated local workerd, not the public Internet.
   const request = new Request(input, init)
   const headers = new Headers(request.headers)
-  headers.set('Authorization', 'Bearer ' + token)
+  if (token) headers.set('Authorization', 'Bearer ' + token)
   // Wrangler's Miniflare uses its own Request class; cross the boundary with primitives.
   return worker.fetch(request.url, {
     method: request.method,
@@ -44,6 +48,11 @@ async function authenticatedFetch(worker, token, input, init) {
 test('the candidate Wrangler configuration defaults to disabled, including matching static assets', async () => {
   const config = JSON.parse(await readFile(candidateConfig, 'utf8'))
   assert.equal(config.vars.MCP_ENABLED, 'false')
+  assert.equal(config.vars.MCP_AUTH_MODE, 'anonymous')
+  assert.equal(Object.hasOwn(config.previews.vars, 'MCP_AUTH_MODE'), false)
+  for (const deployment of [config, config.previews]) {
+    assert.deepEqual(deployment.ratelimits.find(item => item.name === 'MCP_ALLOCATION_RATE_LIMITER').simple, { limit: 20, period: 60 })
+  }
   assert.equal(config.vars.MCP_ANALYTICS_ENABLED, 'false')
   assert.equal(config.vars.MCP_SERVER_ANALYTICS_ENABLED, 'false')
   assert.equal(config.vars.MATHBOARD_APP_ORIGIN, '')
@@ -98,33 +107,44 @@ for (const deployment of [
   { name: 'Preview', config: previewConfig, vars: previewFixture.vars,
     mcpOrigin: 'https://feature-preview-mathboard-mcp.synthetic-account.workers.dev',
     editorOrigin: 'https://feature-preview-mathboard.synthetic-account.workers.dev' },
+  { name: 'anonymous candidate', config: anonymousConfig, vars: anonymousFixture.vars,
+    mcpOrigin: anonymousFixture.vars.MCP_SERVER_ORIGIN, editorOrigin: anonymousFixture.vars.MATHBOARD_APP_ORIGIN },
+  { name: 'anonymous Preview', config: anonymousPreviewConfig, vars: anonymousPreviewFixture.vars,
+    mcpOrigin: anonymousPreviewFixture.vars.MCP_PREVIEW_ORIGIN,
+    editorOrigin: 'https://feature-preview-mathboard.synthetic-account.workers.dev' },
 ]) {
   test(`the enabled synthetic ${deployment.name} gates MCP and publishes to the paired editor origin`, async () => {
     const { mcpOrigin, editorOrigin } = deployment
     const token = deployment.vars.MCP_PILOT_TOKEN
+    const anonymous = deployment.vars.MCP_AUTH_MODE === 'anonymous'
+    assert.equal(Boolean(token), !anonymous)
     const endpoint = mcpOrigin + '/mcp'
     await withWorker(deployment.config, async worker => {
       const missing = await worker.fetch(endpoint, { method: 'POST' })
-      assert.equal(missing.status, 401)
-      assert.match(missing.headers.get('WWW-Authenticate'), /^Bearer/)
       assert.equal(missing.headers.get('Access-Control-Allow-Origin'), null)
-
-      const wrong = await worker.fetch(endpoint, {
-        method: 'POST', headers: { Authorization: 'Bearer ' + 'x'.repeat(token.length) },
-      })
-      assert.equal(wrong.status, 401)
+      if (anonymous) {
+        assert.notEqual(missing.status, 401)
+        assert.equal(missing.headers.get('WWW-Authenticate'), null)
+      } else {
+        assert.equal(missing.status, 401)
+        assert.match(missing.headers.get('WWW-Authenticate'), /^Bearer/)
+        const wrong = await worker.fetch(endpoint, {
+          method: 'POST', headers: { Authorization: 'Bearer ' + 'x'.repeat(token.length) },
+        })
+        assert.equal(wrong.status, 401)
+      }
 
       const foreign = await worker.fetch(endpoint, {
-        method: 'POST', headers: { Authorization: 'Bearer ' + token, Origin: 'https://other.example' },
+        method: 'POST', headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}), Origin: 'https://other.example' },
       })
       assert.equal(foreign.status, 403)
 
       const alternate = await worker.fetch('https://other.example/mcp', {
-        method: 'POST', headers: { Authorization: 'Bearer ' + token },
+        method: 'POST', headers: token ? { Authorization: 'Bearer ' + token } : {},
       })
       assert.equal(alternate.status, 403)
 
-      if (deployment.name === 'Preview') {
+      if (deployment.vars.MCP_PREVIEW_MODE === 'true') {
         for (const origin of [
           'https://mcp.mathboard.app',
           'https://other-mathboard-mcp.synthetic-account.workers.dev',
@@ -132,7 +152,7 @@ for (const deployment of [
           editorOrigin,
         ]) {
           assert.equal((await worker.fetch(origin + '/mcp', {
-            method: 'POST', headers: { Authorization: 'Bearer ' + token },
+            method: 'POST', headers: token ? { Authorization: 'Bearer ' + token } : {},
           })).status, 403)
           assert.equal((await worker.fetch(origin + '/mcp/viewer.html')).status, 403)
         }
@@ -156,7 +176,7 @@ for (const deployment of [
       await moduleResponse.body.cancel()
       assert.equal((await worker.fetch(mcpOrigin + modulePath, { method: 'POST' })).status, 405)
 
-      const oversized = await authenticatedFetch(worker, token, endpoint, {
+      const oversized = await deploymentFetch(worker, token, endpoint, {
         method: 'POST', body: 'x'.repeat(140 * 1024),
       })
       assert.equal(oversized.status, 413)
@@ -168,9 +188,13 @@ for (const deployment of [
       })
       try {
         await client.connect(new StreamableHTTPClientTransport(new URL(endpoint), {
-          fetch: (input, init) => authenticatedFetch(worker, token, input, init),
+          fetch: (input, init) => deploymentFetch(worker, token, input, init),
         }))
         const tools = await client.listTools()
+        for (const tool of tools.tools) {
+          assert.deepEqual(tool._meta.securitySchemes, anonymous ? [{ type: 'noauth' }] : undefined)
+        }
+        assert.equal(tools.tools.some(tool => /boards_list|boards_search/.test(tool.name)), false)
         assert.equal(tools.tools.some(tool => tool.name === 'mathboard_record_viewer_event'), false)
         const uri = tools.tools.find(tool => tool.name === 'mathboard_show_board')._meta.ui.resourceUri
         assert.match(uri, /^ui:\/\/mathboard\/board-[a-f0-9-]{36}\.html$/i)
@@ -257,6 +281,43 @@ for (const deployment of [
         assert.equal(share.headers.get('X-MathBoard-Share-Source'), 'mcp')
         const document = await decryptSharedBoard(new Uint8Array(await share.arrayBuffer()), key)
         assert.equal(document.objects[0].latex, 'x^2-4=0')
+
+        if (anonymous) {
+          const denied = async (name, args, code) => {
+            const result = await client.callTool({ name, arguments: args })
+            assert.equal(result.isError, true)
+            if (code) assert.equal(result.structuredContent.error.code, code)
+          }
+          await denied('mathboard_observe', {})
+          const wrongRef = { ...created.ref, key: 'A'.repeat(43) }
+          await denied('mathboard_observe', { ref: wrongRef }, 'invalid_capability')
+          await denied('mathboard_create_many', {
+            ref: wrongRef, expectedVersion: committed.version,
+            specs: [{ type: 'text', text: 'Not authorized' }],
+          }, 'invalid_capability')
+          await denied('mathboard_create_many', {
+            ref: created.ref, expectedVersion: created.version,
+            specs: [{ type: 'text', text: 'Stale' }],
+          }, 'stale_version')
+          // Invalid publication consumes an attempt, not a stored object.
+          await denied('mathboard_publish_share', {
+            ref: wrongRef, expectedVersion: committed.version,
+          }, 'invalid_capability')
+          const second = await call('mathboard_boards_create', { title: 'Second isolated board' }, true)
+          await denied('mathboard_observe', {
+            ref: { id: created.ref.id, key: second.ref.key },
+          }, 'invalid_capability')
+          // Four allocation attempts: successful create, publish, invalid
+          // publish and second create. The fifth and later are rejected.
+          await denied('mathboard_boards_create', {}, 'rate_limited')
+          await denied('mathboard_publish_share', {
+            ref: created.ref, expectedVersion: committed.version,
+          }, 'rate_limited')
+          const unchanged = await call('mathboard_observe', { ref: created.ref }, true)
+          assert.deepEqual(unchanged, observed)
+          assert.equal((await env.BOARD_SHARES.list({ prefix: 'mcp-boards/' })).objects.length, 2)
+          assert.equal((await env.BOARD_SHARES.list({ prefix: 'boards/' })).objects.length, 1)
+        }
       } finally {
         await client.close()
       }
