@@ -83,7 +83,9 @@ jobs:
         run: npm run test:integration:mcp
 
       - name: MCP Apps E2E
-        run: npm run test:e2e:mcp -- --skip-build
+        run: |
+          npm run build:mcp
+          npm run test:e2e:mcp -- --skip-build
 
       # Explicit synthetic visual evidence only; never upload MCP traces or protocol diagnostics.
       - name: Upload MCP Apps visual evidence
