@@ -11,7 +11,6 @@ import {
   faArrowUpRightFromSquare, faArrowsRotate, faArrowsToDot, faChalkboard, faCompress, faExpand, faMoon, faSun,
 } from '@fortawesome/free-solid-svg-icons'
 import '../../styles/chromeTokens.css'
-import '@fontsource/satisfy/400.css'
 import { createMathBoardServices } from '../../core/createMathBoardServices.js'
 import { MATHBOARD_SERVICES } from '../../core/serviceKeys.js'
 import McpBoardViewer from './McpBoardViewer.vue'

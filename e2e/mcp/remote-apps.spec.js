@@ -283,7 +283,6 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
 
   const proxy = page.frameLocator('iframe[title="MathBoard MCP sandbox"]')
   const viewer = proxy.frameLocator('iframe[title="MathBoard board viewer"]')
-  const wordmark = viewer.getByText('MathBoard', { exact: true })
   const actions = viewer.getByRole('group', { name: 'Board actions' })
   const refresh = viewer.getByRole('button', { name: 'Refresh' })
   const openAction = viewer.getByRole('button', { name: 'Open in MathBoard' })
@@ -301,26 +300,15 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
       frames,
     })}`)
   }
-  await expect(viewer.getByText('MathBoard', { exact: true })).toBeVisible()
-  const wordmarkFont = await viewer.locator('main').evaluate(async root => {
+  await expect(viewer.getByText('MathBoard', { exact: true })).toHaveCount(0)
+  await expect(viewer.locator('.logo')).toHaveCount(0)
+  const wordmarkFontRequests = await viewer.locator('main').evaluate(async () => {
     await document.fonts.ready
-    const wordmark = root.querySelector('.logo')
-    const fontFiles = performance.getEntriesByType('resource')
+    return performance.getEntriesByType('resource')
       .map(entry => entry.name)
       .filter(name => /satisfy.*\.woff2?(?:\?|$)/i.test(name))
-    return {
-      text: wordmark?.textContent?.trim() || '',
-      fontFamily: wordmark ? getComputedStyle(wordmark).fontFamily : '',
-      loaded: document.fonts.check('24px Satisfy'),
-      sameOriginFontRequest: fontFiles.some(name => new URL(name).origin === location.origin),
-      externalFontRequests: fontFiles.filter(name => new URL(name).origin !== location.origin),
-    }
   })
-  expect(wordmarkFont.text).toBe('MathBoard')
-  expect(wordmarkFont.fontFamily).toContain('Satisfy')
-  expect(wordmarkFont.loaded).toBe(true)
-  expect(wordmarkFont.sameOriginFontRequest).toBe(true)
-  expect(wordmarkFont.externalFontRequests).toEqual([])
+  expect(wordmarkFontRequests).toEqual([])
   const viewerLayout = await viewer.locator('main').evaluate(root => {
     const rect = element => {
       const bounds = element.getBoundingClientRect()
@@ -330,7 +318,6 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
       root: rect(root),
       canvas: rect(root.querySelector('.viewer__viewport')),
       header: rect(root.querySelector('.viewer__header')),
-      wordmark: rect(root.querySelector('.logo')),
       zoom: rect(root.querySelector('.zoom-panel')),
       actions: rect(root.querySelector('.viewer__actions')),
     }
@@ -339,13 +326,11 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   expect(viewerLayout.canvas.top).toBe(viewerLayout.root.top)
   expect(viewerLayout.canvas.right).toBe(viewerLayout.root.right)
   expect(viewerLayout.canvas.bottom).toBe(viewerLayout.root.bottom)
-  for (const overlay of [viewerLayout.wordmark, viewerLayout.actions]) {
-    expect(overlay.left).toBeGreaterThanOrEqual(viewerLayout.header.left)
-    expect(overlay.top).toBeGreaterThanOrEqual(viewerLayout.header.top)
-    expect(overlay.right).toBeLessThanOrEqual(viewerLayout.header.right)
-    expect(overlay.bottom).toBeLessThanOrEqual(viewerLayout.header.bottom)
-  }
-  for (const overlay of [viewerLayout.wordmark, viewerLayout.actions, viewerLayout.zoom]) {
+  expect(viewerLayout.actions.left).toBeGreaterThanOrEqual(viewerLayout.header.left)
+  expect(viewerLayout.actions.top).toBe(viewerLayout.header.top)
+  expect(viewerLayout.actions.right).toBeCloseTo(viewerLayout.header.right, 0)
+  expect(viewerLayout.actions.bottom).toBeLessThanOrEqual(viewerLayout.header.bottom)
+  for (const overlay of [viewerLayout.actions, viewerLayout.zoom]) {
     expect(overlay.left).toBeGreaterThanOrEqual(viewerLayout.root.left)
     expect(overlay.top).toBeGreaterThanOrEqual(viewerLayout.root.top)
     expect(overlay.right).toBeLessThanOrEqual(viewerLayout.root.right)
@@ -377,15 +362,14 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   await expect(viewer.locator('main')).toHaveAttribute('data-theme', 'light')
 
   await page.setViewportSize({ width: 610, height: 900 })
-  const [rootBounds, wordmarkBounds, actionsBounds, openBounds, zoomBounds] = await Promise.all([
+  const [rootBounds, actionsBounds, openBounds, zoomBounds] = await Promise.all([
     viewer.getByRole('main').boundingBox(),
-    wordmark.boundingBox(),
     actions.boundingBox(),
     openAction.boundingBox(),
     viewer.getByRole('toolbar', { name: 'Board viewing controls' }).boundingBox(),
   ])
-  expect(actionsBounds.y).toBeCloseTo(wordmarkBounds.y, 0)
-  expect(actionsBounds.x).toBeGreaterThan(wordmarkBounds.x + wordmarkBounds.width)
+  expect(actionsBounds.y).toBeCloseTo(rootBounds.y + 12, 0)
+  expect(actionsBounds.x + actionsBounds.width).toBeCloseTo(rootBounds.x + rootBounds.width - 12, 0)
   expect(actionsBounds.width).toBeLessThan(320)
   expect(openBounds.width).toBeLessThan(220)
   expect(zoomBounds.x).toBeGreaterThanOrEqual(rootBounds.x)
@@ -559,12 +543,13 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   }))
   expect(compactHostWidth.scrollWidth <= compactHostWidth.clientWidth).toBe(true)
   await expect(viewer.getByRole('img', { name: 'Quadratic equations rendered board' })).toBeVisible()
-  const [compactWordmarkBounds, compactActionsBounds] = await Promise.all([
-    wordmark.boundingBox(),
+  const [compactRootBounds, compactActionsBounds] = await Promise.all([
+    viewer.getByRole('main').boundingBox(),
     actions.boundingBox(),
   ])
-  expect(compactActionsBounds.x).toBeCloseTo(compactWordmarkBounds.x, 0)
-  expect(compactActionsBounds.y).toBeGreaterThan(compactWordmarkBounds.y)
+  expect(compactActionsBounds.y).toBeCloseTo(compactRootBounds.y + 12, 0)
+  expect(compactActionsBounds.x + compactActionsBounds.width)
+    .toBeCloseTo(compactRootBounds.x + compactRootBounds.width - 12, 0)
   await expect(viewer.locator('main')).toHaveClass(/viewer--chalkboard/)
   await expect(viewer.getByRole('button', { name: 'Zoom in' })).toBeVisible()
   await expect(viewer.getByRole('button', { name: 'Fit to board' })).toBeVisible()
@@ -607,15 +592,15 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
     scrollWidth: document.documentElement.scrollWidth,
   }))
   expect(compactViewerWidth.scrollWidth <= compactViewerWidth.clientWidth).toBe(true)
-  const [narrowRootBounds, narrowWordmarkBounds, narrowActionsBounds, narrowOpenBounds] = await Promise.all([
+  const [narrowRootBounds, narrowActionsBounds, narrowOpenBounds] = await Promise.all([
     viewer.getByRole('main').boundingBox(),
-    wordmark.boundingBox(),
     actions.boundingBox(),
     openAction.boundingBox(),
   ])
-  expect(narrowActionsBounds.x).toBeCloseTo(narrowWordmarkBounds.x, 0)
+  expect(narrowActionsBounds.y).toBeCloseTo(narrowRootBounds.y + 12, 0)
+  expect(narrowActionsBounds.x).toBeGreaterThanOrEqual(narrowRootBounds.x + 12)
   expect(narrowActionsBounds.x + narrowActionsBounds.width)
-    .toBeLessThanOrEqual(narrowRootBounds.x + narrowRootBounds.width - 12)
+    .toBeCloseTo(narrowRootBounds.x + narrowRootBounds.width - 12, 0)
   expect(narrowOpenBounds.x + narrowOpenBounds.width)
     .toBeLessThanOrEqual(narrowRootBounds.x + narrowRootBounds.width - 12)
   await expect(viewer.getByRole('button', { name: /Reset zoom to 100%/ })).toBeVisible()

@@ -139,6 +139,9 @@ test('remote build expands a short inline iframe and renders a plot in an extern
     await expect.poll(() => page.locator('iframe').evaluate(element => element.clientHeight)).toBeGreaterThanOrEqual(400)
     await expect(frame.getByRole('note')).toContainText('Formula: x^2-4=0')
     await expect(frame.getByRole('note')).toContainText('Plot: y = x^2-4')
+    await expect(frame.locator('.logo')).toHaveCount(0)
+    await expect(frame.getByRole('button', { name: 'Refresh' })).toBeVisible()
+    await expect(frame.getByRole('button', { name: 'Open in MathBoard' })).toBeVisible()
     const measure = () => canvas.evaluate(async element => {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
       const root = element.closest('main')

@@ -18,8 +18,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     </section>
 
     <header ref="header" class="viewer__header">
-      <div class="viewer__identity">
-        <MathBoardWordmark />
+      <div v-if="status || (canCopyPublishedLink() && publication.manualCopy)" class="viewer__identity">
         <p v-if="status" class="viewer__status" :class="{ 'viewer__status--error': statusIsError }"
           :role="statusIsError ? 'alert' : 'status'" aria-live="polite">
           {{ status }}
@@ -77,7 +76,6 @@ import { disposeMaterializedObject } from '../../board/objects/materialize.js'
 import { createBoardGridPattern } from '../../board/presentation/createBoardGridPattern.js'
 import { syncObjectAutoInk } from '../../config/colors.js'
 import { BOARD_THEMES, cycleBoardTheme, normalizeBoardTheme, uiThemeForBoardTheme } from '../../config/themes.js'
-import MathBoardWordmark from '../../components/MathBoardWordmark.vue'
 import ZoomPanel from '../../components/ZoomPanel.vue'
 import { buildFormulaFromSemanticSpec } from '../../formulas/buildFormulaFromSemanticSpec.js'
 import { createRenderTimings, markViewerEvent } from './renderTimings.js'
@@ -109,7 +107,7 @@ function collectRenderTypes(nodes, types = new Set()) {
 
 export default {
   name: 'McpBoardViewer',
-  components: { MathBoardWordmark, ZoomPanel },
+  components: { ZoomPanel },
   inject: { services: { from: MATHBOARD_SERVICES } },
   props: {
     host: { type: Object, required: true },
@@ -973,7 +971,7 @@ button { font: inherit; }
 .viewer__header { position: absolute; z-index: 20; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; pointer-events: none; }
 .viewer__identity { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; pointer-events: none; }
 
-.viewer__status { max-width: min(520px, 90vw); margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-secondary); background: var(--surface-secondary); font-size: 0.85rem; }
+.viewer__status { max-width: min(520px, 90vw); margin: 0; padding: 8px 10px; border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-secondary); background: var(--surface-secondary); font-size: 0.85rem; }
 .viewer__status--error { color: var(--danger); background: var(--danger-hover); }
 .viewer__viewport { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--surface-secondary); cursor: grab; touch-action: none; }
 .viewer__viewport--panning { cursor: grabbing; }
@@ -983,7 +981,7 @@ button { font: inherit; }
 .viewer__empty, .viewer__loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 8px; padding: 20px; color: var(--text-secondary); text-align: center; pointer-events: none; }
 .viewer__sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .viewer__empty strong { color: var(--text-primary); }
-.viewer__actions { display: flex; flex: 0 0 auto; align-items: stretch; justify-content: flex-end; gap: 8px; pointer-events: auto; }
+.viewer__actions { display: flex; flex: 0 0 auto; margin-left: auto; align-items: stretch; justify-content: flex-end; gap: 8px; pointer-events: auto; }
 .viewer__copy-link { width: min(28rem, 75vw); max-width: 100%; box-sizing: border-box; margin-top: 8px; padding: 8px; border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-primary); background: var(--surface-secondary); pointer-events: auto; }
 .viewer__actions button { min-height: 44px; padding: 8px 14px; border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-primary); background: var(--surface-secondary); box-shadow: var(--panel-shadow); cursor: pointer; }
 .viewer__actions button:hover:not(:disabled) { box-shadow: var(--panel-shadow), inset 0 0 0 1px var(--border-color); }
@@ -1001,7 +999,8 @@ button { font: inherit; }
   .viewer__pan-hint { display: none; }
 }
 @media (max-width: 460px) {
-  .viewer__header { flex-direction: column; }
+  .viewer__header { flex-direction: column; align-items: flex-end; }
+  .viewer__identity { width: 100%; }
 }
 @media (max-width: 600px) {
   .viewer .zoom-panel { right: auto; justify-content: flex-start; }
