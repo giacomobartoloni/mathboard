@@ -4,7 +4,7 @@ Copyright (C) 2026 Giacomo Bartoloni
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <template>
-  <main class="viewer" :class="[`viewer--${displayMode}`, `viewer--${themeName}`]" :data-theme="chromeTheme">
+  <main class="viewer" :class="[`viewer--${displayMode}`, `viewer--${themeName}`]" :data-theme="chromeTheme" :style="containerStyle">
     <section ref="viewport" class="viewer__viewport" aria-label="Board preview"
       @pointerdown="startPan" @pointermove="movePan" @pointerup="endPan"
       @pointercancel="endPan" @lostpointercapture="endPan">
@@ -106,6 +106,7 @@ export default {
       themeMode: 'automatic',
       displayMode: 'inline',
       hostDisplayMode: 'inline',
+      containerDimensions: null,
       nativeFullscreen: false,
       viewerRequestedHostFullscreen: false,
       pendingHostDisplayMode: '',
@@ -125,6 +126,15 @@ export default {
     }
   },
   computed: {
+    containerStyle() {
+      if (this.displayMode !== 'inline') return {}
+      const { height, maxHeight } = this.containerDimensions || {}
+      if (Number.isFinite(height) && height > 0) return { minHeight: `${height}px` }
+      if (Number.isFinite(maxHeight) && maxHeight > 0) {
+        return { minHeight: `min(${maxHeight}px, max(400px, 100vh))` }
+      }
+      return { minHeight: 'max(400px, 100vh)' }
+    },
     hasBoard() {
       return this.displayedVersion !== ''
     },
@@ -203,6 +213,7 @@ export default {
       this.applyHostContext(event.detail || {})
     },
     applyHostContext(context) {
+      if (Object.hasOwn(context, 'containerDimensions')) this.containerDimensions = context.containerDimensions
       if (this.themeMode === 'automatic' && (context.theme === 'dark' || context.theme === 'light')) {
         this.setTheme(context.theme)
       }
@@ -390,6 +401,8 @@ export default {
           return
         }
         await this.preflightRender(prepared.objects)
+        // Fit the committed frame without reserving space for the transient loading message.
+        if (generation === this.renderGeneration && !this.destroyed) this.setStatus('')
         await this.$nextTick()
         if (generation !== this.renderGeneration || this.destroyed) {
           this.disposeObjects(prepared.objects)
@@ -504,8 +517,8 @@ export default {
     resizeCanvas() {
       if (!this.canvas || !this.$refs.viewport) return
       const bounds = this.$refs.viewport.getBoundingClientRect()
-      const width = Math.max(240, Math.floor(bounds.width))
-      const height = Math.max(300, Math.floor(bounds.height))
+      const width = Math.max(1, Math.floor(bounds.width))
+      const height = Math.max(1, Math.floor(bounds.height))
       if (width === this.canvas.getWidth() && height === this.canvas.getHeight()) return
       this.canvas.setDimensions({ width, height })
       this.canvas.renderAll()
