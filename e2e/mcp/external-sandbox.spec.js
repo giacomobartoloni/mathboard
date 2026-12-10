@@ -51,6 +51,9 @@ test('remote build expands a short inline iframe and renders a plot in an extern
       ],
     })
     const shown = await call('mathboard_show_board', { ref: created.ref })
+    const [formula, plot] = shown.structuredContent.document.objects
+    expect(formula).toMatchObject({ type: 'formula', fill: '#c62828', mathboardInkMode: 'fixed' })
+    expect(plot).toMatchObject({ type: 'plot', color: '#2563eb' })
     const { tools } = await client.listTools()
     const uri = tools.find(tool => tool.name === 'mathboard_show_board')._meta.ui.resourceUri
     const { contents } = await client.readResource({ uri })
@@ -172,7 +175,10 @@ test('remote build expands a short inline iframe and renders a plot in an extern
     try {
       await expect.poll(async () => {
         lastFrame = await measure()
-        return Math.min(lastFrame.redCount, lastFrame.blueCount)
+        // At fractional zoom, thin vector strokes may contain no pixels close
+        // to the nominal RGB value. The neutral light board/grid cannot produce
+        // these chromatic signals; verify visible ink rather than exact rasterization.
+        return Math.min(lastFrame.reddish, lastFrame.bluish)
       }).toBeGreaterThan(10)
     } catch (error) {
       // Report aggregate geometry/paint only; never emit capabilities or tool payloads.
@@ -184,8 +190,9 @@ test('remote build expands a short inline iframe and renders a plot in an extern
         pageErrorCount: errors.length,
       })}`)
     }
-    expect(lastFrame.redCount).toBeGreaterThan(10)
-    expect(lastFrame.blueCount).toBeGreaterThan(10)
+    expect(lastFrame.reddish).toBeGreaterThan(10)
+    expect(lastFrame.bluish).toBeGreaterThan(10)
+    expect(lastFrame.renderError).toBe(false)
     expect(workerUrls.some(url => url.startsWith('blob:' + sandboxOrigin))).toBe(true)
     expect(errors).toEqual([])
     await bridge.teardownResource({})
