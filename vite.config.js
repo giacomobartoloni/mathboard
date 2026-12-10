@@ -71,7 +71,8 @@ const tauriBuildOptions = tauriPlatform
 
 const mcpBuildOptions = mode => mode === 'mcp-local' || mode === 'mcp'
   ? {
-      ...(mode === 'mcp' ? { publicDir: false } : {}),
+      // Resolve dynamically imported chunks against the module URL, not the host iframe.
+      ...(mode === 'mcp' ? { publicDir: false, base: './' } : {}),
       build: {
         ...tauriBuildOptions.build,
         rollupOptions: {
