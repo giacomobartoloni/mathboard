@@ -198,7 +198,8 @@ test('remote build expands a short inline iframe and renders a plot in an extern
     const timings = await canvas.evaluate(() => performance.getEntriesByType('measure')
       .filter(entry => entry.name.startsWith('mathboard.viewer.'))
       .map(entry => ({ phase: entry.name, ms: Math.round(entry.duration) })))
-    for (const phase of ['dependencies', 'formula', 'plot', 'materialize', 'preflight', 'commit', 'total']) {
+    for (const phase of ['dependencies', 'formula', 'plot', 'plot_worker', 'plot_worker_overhead', 'plot_parse',
+       'plot_sample', 'plot_geometry', 'plot_fabric', 'materialize', 'preflight', 'commit', 'total']) {
       expect(timings.some(entry => entry.phase === 'mathboard.viewer.' + phase && entry.ms >= 0)).toBe(true)
     }
     // Synthetic timing evidence only; no hard wall-clock budget on shared CI runners.

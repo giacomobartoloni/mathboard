@@ -25,7 +25,11 @@ const cancelledError = () => new PlotError('cancelled', 'Graph preview cancelled
 const limitError = () => new PlotError('computation_limit', 'Graph computation timed out. Try a simpler expression.')
 
 /** One computation owns its worker; trusted API requests also have an absolute deadline. */
-export async function computePlotAsync(spec, { signal, expiresAtMs, createWorker } = {}) {
+export async function computePlotAsync(spec, { signal, expiresAtMs, createWorker, onTiming } = {}) {
+  const report = (phase, duration) => {
+    if (!Number.isFinite(duration) || duration < 0) return
+    try { onTiming?.(phase, duration) } catch { /* Diagnostics are best effort. */ }
+  }
   const trusted = expiresAtMs !== undefined
   const expired = () => trusted && Date.now() >= expiresAtMs
   const cancelled = () => trusted ? deadlineError() : cancelledError()
@@ -35,7 +39,7 @@ export async function computePlotAsync(spec, { signal, expiresAtMs, createWorker
   if (!createWorker && typeof Worker === 'undefined') {
     const { computePlot } = await import('./computePlot.js')
     if (signal?.aborted || expired()) throw cancelled()
-    const result = computePlot(spec)
+    const result = computePlot(spec, report)
     if (signal?.aborted || expired()) throw cancelled()
     return result
   }
@@ -59,11 +63,24 @@ export async function computePlotAsync(spec, { signal, expiresAtMs, createWorker
     const remaining = trusted ? expiresAtMs - Date.now() : 10000
     if (remaining <= 0) return finish(cancelled())
     try {
+      const started = performance.now()
       worker = createWorker ? createWorker() : new Worker(new URL('./plot.worker.js', import.meta.url), { type: 'module' })
       timer = setTimeout(() => finish(trusted ? deadlineError() : limitError()),
         Math.min(10000, remaining))
-      worker.onmessage = ({ data }) => finish(
-        data.error ? new PlotError(data.error.code, data.error.message) : null, data.result)
+      worker.onmessage = ({ data }) => {
+        if (onTiming && !settled) {
+          const elapsed = performance.now() - started
+          report('plot_worker', elapsed)
+          const measurements = data.timings
+          if (measurements && Number.isFinite(measurements.total) && measurements.total >= 0) {
+            report('plot_worker_overhead', Math.max(0, elapsed - measurements.total))
+            for (const phase of ['plot_parse', 'plot_sample', 'plot_geometry']) {
+              report(phase, measurements[phase])
+            }
+          }
+        }
+        finish(data.error ? new PlotError(data.error.code, data.error.message) : null, data.result)
+      }
       worker.onerror = () => finish(
         new PlotError('evaluator_failure', 'Could not calculate this graph. Please try again.'))
       worker.postMessage(structuredClone(spec))

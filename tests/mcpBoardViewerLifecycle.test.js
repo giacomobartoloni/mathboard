@@ -931,25 +931,33 @@ test('viewer disposal invalidates publication, aborts the active render and disp
 })
 
 
-test('missing host result expires and refresh recovers without accepting the late notification', async t => {
+test('missing host result triggers one recovery read and ignores a late notification', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const viewer = makeViewer()
-  viewer.host = { app: { callServerTool: async () => ({
-    structuredContent: { document: boardDocument('Recovered'), version: 'R2' },
-  }) } }
+  const response = deferred()
+  const requests = []
+  viewer.host = { app: { callServerTool: request => { requests.push(request); return response.promise } } }
   viewer.onToolInput({ detail: { arguments: { ref: viewer.boardRef } } })
-  t.mock.timers.tick(19999)
-  assert.equal(viewer.loading, true)
+  t.mock.timers.tick(1999)
+  assert.equal(requests.length, 0)
   t.mock.timers.tick(1)
-  assert.equal(viewer.loading, false)
-  assert.equal(viewer.statusIsError, true)
-  assert.match(viewer.status, /host did not deliver.*Refresh/i)
-  await viewer.refresh()
-  assert.equal(viewer.displayedVersion, 'R2')
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].name, 'mathboard_get_document')
+  assert.deepEqual(requests[0].arguments.ref, viewer.boardRef)
+  assert.match(viewer.status, /Recovering/)
   await viewer.onToolResult({ detail: {
     structuredContent: { document: boardDocument('Late'), version: 'R1' },
   } })
+  assert.equal(viewer.displayedVersion, '')
+  // Await the recovery render via the existing component method.
+  const rendered = deferred()
+  const render = viewer.renderDocument
+  viewer.renderDocument = async (...args) => { await render.call(viewer, ...args); rendered.resolve() }
+  response.resolve({ structuredContent: { document: boardDocument('Recovered'), version: 'R2' } })
+  await rendered.promise
   viewer.onToolCancelled()
+  t.mock.timers.tick(60000)
+  assert.equal(requests.length, 1)
   assert.equal(viewer.title, 'Recovered')
   assert.equal(viewer.displayedVersion, 'R2')
   assert.equal(viewer.loading, false)
@@ -959,6 +967,56 @@ test('missing host result expires and refresh recovers without accepting the lat
   } })
   assert.equal(viewer.displayedVersion, 'R3')
   assert.equal(viewer.loadingDeadlineTimer, null)
+})
+
+test('stalled automatic recovery times out and allows a manual refresh', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const viewer = makeViewer()
+  const response = deferred()
+  viewer.host = { app: { callServerTool: () => response.promise } }
+  viewer.onToolInput({ detail: { arguments: { ref: viewer.boardRef } } })
+  t.mock.timers.tick(2000)
+  t.mock.timers.tick(20000)
+  assert.equal(viewer.loading, false)
+  assert.match(viewer.status, /automatic board recovery did not respond/)
+  viewer.host.app.callServerTool = async () => ({
+    structuredContent: { document: boardDocument('Manual retry'), version: 'R2' },
+  })
+  await viewer.refresh()
+  response.resolve({ structuredContent: { document: boardDocument('Obsolete'), version: 'R1' } })
+  await Promise.resolve()
+  assert.equal(viewer.displayedVersion, 'R2')
+  assert.equal(viewer.loadingDeadlineTimer, null)
+})
+
+test('new tool input supersedes a pending automatic recovery', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const viewer = makeViewer()
+  const response = deferred()
+  viewer.host = { app: { callServerTool: () => response.promise } }
+  viewer.onToolInput({ detail: { arguments: { ref: viewer.boardRef } } })
+  t.mock.timers.tick(2000)
+  viewer.onToolInput({ detail: { arguments: { ref: { id: 'C'.repeat(22), key: 'D'.repeat(43) } } } })
+  await viewer.onToolResult({ detail: {
+    structuredContent: { document: boardDocument('Replacement'), version: 'R2' },
+  } })
+  response.resolve({ structuredContent: { document: boardDocument('Obsolete'), version: 'R1' } })
+  await Promise.resolve()
+  assert.equal(viewer.title, 'Replacement')
+  assert.equal(viewer.displayedBoardId, 'C'.repeat(22))
+  assert.equal(viewer.loadingDeadlineTimer, null)
+})
+
+test('host cancellation before fallback prevents any recovery read', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const viewer = makeViewer()
+  let reads = 0
+  viewer.host = { app: { callServerTool: () => { reads++; return Promise.resolve({}) } } }
+  viewer.onToolInput({ detail: { arguments: { ref: viewer.boardRef } } })
+  viewer.onToolCancelled()
+  t.mock.timers.tick(60000)
+  assert.equal(reads, 0)
+  assert.equal(viewer.loading, false)
 })
 
 test('stalled refresh releases loading and cannot overwrite a successful retry', async t => {
@@ -1010,6 +1068,8 @@ test('stalled dependency preparation aborts the obsolete generation and permits 
 test('successful rendering clears the watchdog and cannot be expired later', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const viewer = makeViewer()
+  let reads = 0
+  viewer.host = { app: { callServerTool: () => { reads++; return Promise.resolve({}) } } }
   viewer.onToolInput({ detail: { arguments: { ref: viewer.boardRef } } })
   await viewer.onToolResult({ detail: {
     structuredContent: { document: boardDocument('Ready'), version: 'R1' },
@@ -1020,4 +1080,5 @@ test('successful rendering clears the watchdog and cannot be expired later', asy
   assert.equal(viewer.status, status)
   assert.equal(viewer.displayedVersion, 'R1')
   assert.equal(viewer.loadingDeadlineTimer, null)
+  assert.equal(reads, 0)
 })

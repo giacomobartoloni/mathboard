@@ -80,8 +80,9 @@ import { BOARD_THEMES, cycleBoardTheme, normalizeBoardTheme, uiThemeForBoardThem
 import MathBoardWordmark from '../../components/MathBoardWordmark.vue'
 import ZoomPanel from '../../components/ZoomPanel.vue'
 import { buildFormulaFromSemanticSpec } from '../../formulas/buildFormulaFromSemanticSpec.js'
-import { createRenderTimings } from './renderTimings.js'
+import { createRenderTimings, markViewerEvent } from './renderTimings.js'
 
+const HOST_FALLBACK_DELAY_MS = 2000
 const HOST_RESULT_TIMEOUT_MS = 20000
 const RENDER_TIMEOUT_MS = 30000
 
@@ -91,8 +92,9 @@ async function loadPlotBuilder() {
     import('../../plots/buildPlotObject.js'),
     import.meta.env.MODE === 'mcp' ? import('../../plots/plot.worker.js?worker&inline') : null,
   ])
-  return (spec, signal) => buildPlotObject(spec, {
+  return (spec, signal, onTiming) => buildPlotObject(spec, {
     signal,
+    onTiming,
     ...(worker ? { createWorker: () => new worker.default() } : {}),
   })
 }
@@ -236,14 +238,11 @@ export default {
       this.loadingDeadlineTimer = setTimeout(() => {
         if (this.destroyed || generation !== this.renderGeneration || !this.loading) return
         const phase = this.loadingPhase
-        // A host result has no request ID at this boundary. Do not let a late
-        // result from an expired wait replace the explicit recovery read.
-        if (kind === 'host') this.ignoreLateToolResult = true
         onTimeout?.()
         this.invalidateRender()
         this.loading = false
-        const message = kind === 'host'
-          ? 'The host did not deliver the board result in time.'
+        const message = kind === 'fallback'
+          ? 'The automatic board recovery did not respond in time.'
           : kind === 'refresh'
             ? 'The board refresh did not respond in time.'
             : `Board rendering timed out (${phase}).`
@@ -383,7 +382,16 @@ export default {
       this.ignoreLateToolResult = false
       this.loading = true
       this.boardRef = { id: ref.id, key: ref.key }
-      this.watchLoading(generation, 'host', HOST_RESULT_TIMEOUT_MS)
+      this.loadingPhase = 'host'
+      this.loadingDeadlineTimer = setTimeout(() => {
+        if (this.destroyed || generation !== this.renderGeneration || !this.loading) return
+        // Once recovery begins, use only its capability-scoped read. Uncorrelated
+        // late notifications must not replace the recovered document.
+        this.ignoreLateToolResult = true
+        this.loading = false
+        markViewerEvent('fallback')
+        void this.readLatestDocument('initial')
+      }, HOST_FALLBACK_DELAY_MS)
       this.setStatus('Waiting for the host board result…')
     },
     async onToolResult(event) {
@@ -469,7 +477,7 @@ export default {
           beforeNode: () => signal.throwIfAborted(),
           buildPlot: spec => timings.time('plot', () => {
             this.setLoadingPhase('plot', 'Rendering graph…')
-            return plotBuilder(spec, signal)
+            return plotBuilder(spec, signal, (phase, duration) => timings.recordDuration(phase, duration))
           }),
           buildFormula: spec => timings.time('formula', () => {
             this.setLoadingPhase('formula', 'Rendering formula…')
@@ -729,7 +737,16 @@ export default {
       objects.forEach(update)
     },
     async refresh() {
+      return this.readLatestDocument('refresh')
+    },
+    async readLatestDocument(phase) {
       if (this.destroyed || !this.boardRef || this.loading) return
+      const recovery = phase === 'initial'
+      if (!recovery) markViewerEvent('refresh')
+      const recordFailure = () => {
+        if (recovery) this.recordAnalytics(E.MCP_VIEWER_RENDER_FAILED, { phase: 'initial' })
+        else this.recordAnalytics(E.MCP_VIEWER_REFRESHED, { outcome: 'failure' })
+      }
       const requestRef = { id: this.boardRef.id, key: this.boardRef.key }
       const requestGeneration = this.invalidateRender()
       const requestIsCurrent = () => !this.destroyed
@@ -737,10 +754,8 @@ export default {
         && this.boardRef?.id === requestRef.id
         && this.boardRef?.key === requestRef.key
       this.loading = true
-      this.watchLoading(requestGeneration, 'refresh', HOST_RESULT_TIMEOUT_MS, () => {
-        this.recordAnalytics(E.MCP_VIEWER_REFRESHED, { outcome: 'failure' })
-      })
-      this.setStatus('Refreshing the latest committed version…')
+      this.watchLoading(requestGeneration, recovery ? 'fallback' : 'refresh', HOST_RESULT_TIMEOUT_MS, recordFailure)
+      this.setStatus(recovery ? 'Recovering the board from MathBoard…' : 'Refreshing the latest committed version…')
       try {
         const result = await this.host.app.callServerTool({
           name: 'mathboard_get_document',
@@ -749,22 +764,24 @@ export default {
         if (!requestIsCurrent()) return
         if (result.isError) {
           this.loading = false
-          this.recordAnalytics(E.MCP_VIEWER_REFRESHED, { outcome: 'failure' })
+          recordFailure()
           const error = result.structuredContent?.error?.code
           if (error === 'board_expired') this.setStatus('This working board has expired.', true)
-          else this.setStatus(`Refresh failed. ${this.retainedFrameMessage()}`, true)
+          else this.setStatus(this.hasBoard
+            ? `Refresh failed. ${this.retainedFrameMessage()}`
+            : 'The board could not be loaded. Refresh to try again.', true)
           return
         }
         const value = result.structuredContent
         if (!value?.document || typeof value.version !== 'string') throw new Error('invalid_response')
-        await this.renderDocument(value.document, value.version, 'refresh')
+        await this.renderDocument(value.document, value.version, phase)
       } catch {
         if (!requestIsCurrent()) return
         this.loading = false
-        this.recordAnalytics(E.MCP_VIEWER_REFRESHED, { outcome: 'failure' })
+        recordFailure()
         this.setStatus(this.hasBoard
           ? `Refresh failed. ${this.retainedFrameMessage()}`
-          : 'The board could not be refreshed.', true)
+          : 'The board could not be loaded. Refresh to try again.', true)
       } finally {
         if (requestIsCurrent()) this.clearLoadingDeadline()
       }

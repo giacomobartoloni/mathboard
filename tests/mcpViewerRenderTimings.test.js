@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createRenderTimings } from '../src/mcp/viewer/renderTimings.js'
+import { createRenderTimings, markViewerEvent } from '../src/mcp/viewer/renderTimings.js'
 
 test('latest render publishes only bounded local timing labels', async () => {
   let now = 0
@@ -48,4 +48,31 @@ test('timing publication failure cannot fail rendering', () => {
     clearMeasures() { throw new Error('unsupported') },
   })
   assert.doesNotThrow(() => timings.publish())
+})
+
+test('local protocol marks retain only fixed names and no payload', () => {
+  const marks = new Set()
+  const clock = { clearMarks: name => marks.delete(name), mark: name => marks.add(name) }
+  markViewerEvent('toolinput', clock)
+  markViewerEvent('toolinput', clock)
+  markViewerEvent('fallback', clock)
+  markViewerEvent('private-data', clock)
+  assert.deepEqual([...marks], ['mathboard.viewer.event.toolinput', 'mathboard.viewer.event.fallback'])
+})
+
+test('plot subphase durations are bounded and reject invalid values', () => {
+  const entries = []
+  const clock = { now: () => 1000, clearMeasures() {}, measure: (name, interval) => entries.push({ name, duration: interval.end - interval.start }) }
+  const timings = createRenderTimings(clock)
+  for (let i = 0; i < 120; i++) timings.recordDuration('plot_parse', 12)
+  timings.recordDuration('plot_worker_overhead', 15)
+  timings.recordDuration('plot_sample', -1)
+  timings.recordDuration('plot_geometry', NaN)
+  timings.recordDuration('unknown', 12)
+  timings.publish()
+  assert.equal(entries.filter(x => x.name === 'mathboard.viewer.plot_parse').length, 100)
+  assert.deepEqual(entries.slice(-2), [
+    { name: 'mathboard.viewer.plot_worker_overhead', duration: 15 },
+    { name: 'mathboard.viewer.total', duration: 0 },
+  ])
 })
