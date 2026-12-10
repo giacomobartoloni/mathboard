@@ -373,6 +373,11 @@ export default {
           beforeNode: () => signal.throwIfAborted(),
           buildPlot: async spec => {
             const { buildPlotObject } = await import('../../plots/buildPlotObject.js')
+            // The external MCP sandbox cannot construct a cross-origin Worker.
+            if (import.meta.env.MODE === 'mcp') {
+              const { default: PlotWorker } = await import('../../plots/plot.worker.js?worker&inline')
+              return buildPlotObject(spec, { signal, createWorker: () => new PlotWorker() })
+            }
             return buildPlotObject(spec, { signal })
           },
           buildFormula: spec => buildFormulaFromSemanticSpec(spec, {
