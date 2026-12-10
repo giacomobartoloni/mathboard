@@ -59,8 +59,19 @@ export default {
   async fetch(request, env, ctx) {
     if (env.MCP_ENABLED !== 'true') return response(404)
     const origins = deploymentOrigins(env)
-    if (!origins || typeof env.MCP_PILOT_TOKEN !== 'string' || !TOKEN.test(env.MCP_PILOT_TOKEN)
-      || !env.BOARD_SHARES || !env.MCP_RATE_LIMITER || !env.ASSETS) return response(503)
+    const issues = []
+    if (!origins) issues.push('origin')
+    if (typeof env.MCP_PILOT_TOKEN !== 'string' || !TOKEN.test(env.MCP_PILOT_TOKEN)) issues.push('token')
+    if (!env.BOARD_SHARES) issues.push('storage')
+    if (!env.MCP_RATE_LIMITER) issues.push('rate-limit')
+    if (!env.ASSETS) issues.push('assets')
+    if (issues.length) {
+      // Only fixed configuration categories, never binding or secret values.
+      const headers = env.MCP_PREVIEW_MODE === 'true' && new URL(request.url).pathname === '/mcp'
+        ? { 'X-MathBoard-Preview-Config': issues.join(', ') }
+        : {}
+      return response(503, headers)
+    }
 
     const { serverOrigin, viewerOrigin, appOrigin, preview } = origins
     const url = new URL(request.url)
