@@ -216,7 +216,13 @@ export function createRemoteMcpServer(env, requestUrl, { recordViewerEvent, reco
   const viewerOrigin = env.MCP_VIEWER_ORIGIN ? new URL(env.MCP_VIEWER_ORIGIN).origin : origin
   const appOrigin = env.MATHBOARD_APP_ORIGIN ? new URL(env.MATHBOARD_APP_ORIGIN).origin : origin
 
-  registerAppResource(server, 'MathBoard board viewer', MCP_UI_RESOURCE_URI, {
+  // A deployment-specific URI avoids reusing cached HTML with obsolete asset hashes.
+  // Local MCP retains its stable resource URI; missing metadata is harmless.
+  const deploymentId = env.MCP_VERSION_METADATA?.id
+  const resourceUri = typeof deploymentId === 'string' && /^[a-f0-9-]{36}$/i.test(deploymentId)
+    ? `ui://mathboard/board-${deploymentId}.html`
+    : MCP_UI_RESOURCE_URI
+  registerAppResource(server, 'MathBoard board viewer', resourceUri, {
     description: 'Read-only semantic board viewer.',
     _meta: { ui: { csp: { resourceDomains: [viewerOrigin] } } },
   }, async uri => ({
@@ -333,7 +339,7 @@ export function createRemoteMcpServer(env, requestUrl, { recordViewerEvent, reco
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _meta: {
       ...modelTool(),
-      ui: { ...modelTool().ui, resourceUri: MCP_UI_RESOURCE_URI },
+      ui: { ...modelTool().ui, resourceUri },
     },
   }, runTool(async ({ ref }) => {
     const board = await readWorkingBoard(env.BOARD_SHARES, ref)
