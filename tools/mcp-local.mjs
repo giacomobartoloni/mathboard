@@ -30,6 +30,12 @@ if (!skipBuild) {
   if (build.status !== 0) process.exit(build.status || 1)
 }
 
+// The external-sandbox browser regression exercises the actual remote-only build.
+if (mode === 'e2e') {
+  const build = spawnSync(npm, ['run', 'build:mcp'], { cwd: root, stdio: 'inherit' })
+  if (build.status !== 0) process.exit(build.status || 1)
+}
+
 const persistence = mkdtempSync(join(tmpdir(), 'mathboard-mcp-local-'))
 const children = []
 let stopping = false
