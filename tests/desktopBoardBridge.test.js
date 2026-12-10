@@ -570,3 +570,44 @@ test('native Off revokes a pending board transition without losing its normal co
   assert.equal(replies.length, 0, 'revoked transition cannot report success after Off')
   disconnect()
 })
+
+test('native MCP analytics follows accepted successful broker replies only', async () => {
+  const { connectDesktopBoardBridge } = await import('../src/platform/desktopBoardBridge.js')
+  const lifecycle = new BoardLifecycle()
+  let onRequest
+  let rejectReply = false
+  let oversized = false
+  const events = []
+  const board = { _boardLifecycle: lifecycle, sessionReady: true,
+    getBoardId: () => 'mb_active',
+    getBoardDocumentCommands: () => ({ executeOnBoard: async () =>
+      oversized ? { payload: 'x'.repeat(7 * 1024 * 1024) } : { objects: [] } }),
+  }
+  const disconnect = await connectDesktopBoardBridge(() => board, {
+    rendererGeneration: 'renderer-1',
+    subscribe: async (event, handler) => { if (event === 'mathboard-board-request') onRequest = handler; return () => {} },
+    invokeCommand: async name => {
+      if (name === 'board_bridge_state') return 'app-1'
+      if (rejectReply) throw new Error('stale broker receipt')
+    },
+    trackEvent: (name, metadata) => events.push({ name, metadata }),
+    captureFactory: () => ({ attach() {}, dispose() {}, beginMutation: () => () => {} }),
+  })
+  const base = { appGeneration: 'app-1', rendererGeneration: 'renderer-1',
+    boardEpoch: 0, boardId: 'mb_active', schemaVersion: 2,
+    expiresAtMs: Date.now() + 10000, method: 'observe', params: {} }
+  try {
+    await onRequest({ payload: { ...base, requestId: 'plain' } })
+    rejectReply = true
+    await onRequest({ payload: { ...base, requestId: 'rejected', cancellationEpoch: 1 } })
+    rejectReply = false
+    oversized = true
+    await onRequest({ payload: { ...base, requestId: 'oversized', cancellationEpoch: 1 } })
+    oversized = false
+    assert.deepEqual(events, [])
+    await onRequest({ payload: { ...base, requestId: 'accepted', cancellationEpoch: 1 } })
+    await onRequest({ payload: { ...base, requestId: 'next', cancellationEpoch: 1 } })
+    assert.deepEqual(events.map(x => x.name), ['mcp_local_used', 'mcp_local_action', 'mcp_local_action'])
+    assert.deepEqual(events[1].metadata, { interaction_channel: 'mcp', surface: 'native', action: 'observe' })
+  } finally { disconnect() }
+})

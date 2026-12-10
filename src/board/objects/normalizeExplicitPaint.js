@@ -34,3 +34,15 @@ export function normalizeExplicitPaint(spec) {
   }
   return node
 }
+
+/** Canonicalize authored paint without requiring a materialized object. */
+export function normalizeUpdatePaint(patch, kind) {
+  const next = { ...patch }
+  const hasPaint = 'fill' in next || 'stroke' in next
+  if (hasPaint && !('mathboardInkMode' in next)) next.mathboardInkMode = 'fixed'
+  if (hasPaint && kind === 'formula') {
+    next.fill = 'fill' in next ? next.fill : next.stroke
+    delete next.stroke
+  }
+  return next
+}

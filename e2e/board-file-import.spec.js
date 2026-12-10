@@ -52,6 +52,8 @@ test('Import button opens native picker and creates an independent local board',
 test('dropping a legacy .mathboard.json file highlights the panel and opens the copy', async ({ page }) => {
   const initial = await gotoBoard(page)
   await page.getByRole('button', { name: 'Open Board library' }).click()
+  const panel = page.getByRole('dialog', { name: 'Board library' })
+  await expect(panel.getByRole('button', { name: 'Import board' })).toBeEnabled()
   const highlighted = await page.evaluate(async json => {
     const panel = document.getElementById('library-sidebar-panel')
     const transfer = new DataTransfer()
@@ -91,6 +93,8 @@ test('invalid input keeps the current board and allows retry with the same picke
 test('dropping multiple files fails without replacing the active board', async ({ page }) => {
   const initial = await gotoBoard(page)
   await page.getByRole('button', { name: 'Open Board library' }).click()
+  const panel = page.getByRole('dialog', { name: 'Board library' })
+  await expect(panel.getByRole('button', { name: 'Import board' })).toBeEnabled()
   await page.evaluate(json => {
     const panel = document.getElementById('library-sidebar-panel')
     const transfer = new DataTransfer()
@@ -99,7 +103,6 @@ test('dropping multiple files fails without replacing the active board', async (
     }
     panel.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }))
   }, JSON.stringify(document('Duplicate')))
-  const panel = page.getByRole('dialog', { name: 'Board library' })
   await expect(panel.getByRole('alert')).toContainText('one .mathboard file at a time')
   expect((await getBoardState(page)).boardId).toBe(initial.boardId)
 })

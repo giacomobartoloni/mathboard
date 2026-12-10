@@ -20,7 +20,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 import { computePlot } from './computePlot.js'
 self.onmessage = ({ data }) => {
   try {
-    self.postMessage({ result: computePlot(data) })
+    const start = performance.now()
+    const timings = {}
+    const result = computePlot(data, (phase, duration) => { timings[phase] = duration })
+    timings.total = performance.now() - start
+    self.postMessage({ result, timings })
   } catch (error) {
     self.postMessage({ error: { code: error.code || 'evaluator_failure', message: error.message } })
   }

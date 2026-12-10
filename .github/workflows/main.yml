@@ -36,11 +36,72 @@ jobs:
       - name: Node tests
         run: npm run test:unit
 
+      - name: Local R2 integration
+        run: npm run test:integration:r2
+
+      - name: Local workerd integration
+        run: npm run test:integration:workerd
+
       - name: Production build
         run: npm run build
 
       - name: Assert production has no development instrumentation
         run: npm run assert:no-e2e-hook
+
+      - name: Production MCP isolation
+        run: node --test tests/integration/productionMcpIsolation.test.js
+
+      - name: Isolated MCP deployment candidate
+        run: npm run test:integration:mcp-pilot
+
+  dependency_audit:
+    name: Dependency audit report
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: '.node-version'
+
+      # Report known advisories without installing packages or changing the lockfile.
+      # Findings need triage; an unavailable/invalid audit is not a clean report.
+      - name: Audit locked dependencies
+        run: |
+          node --input-type=module <<'JS'
+          import { spawnSync } from 'node:child_process'
+          let unavailable = false
+          for (const [scope, option] of [
+            ['all', '--include=dev'],
+            ['production graph', '--omit=dev'],
+          ]) {
+            const result = spawnSync('npm', [
+              'audit', '--package-lock-only', '--json', option,
+              '--fetch-retries=1', '--fetch-timeout=30000',
+            ], { encoding: 'utf8', timeout: 90000, maxBuffer: 8 * 1024 * 1024 })
+            try {
+              const report = JSON.parse(result.stdout)
+              if (result.error || ![0, 1].includes(result.status)
+                || report.error || !report.metadata?.vulnerabilities
+                || !report.vulnerabilities || typeof report.vulnerabilities !== 'object') {
+                throw new Error('Audit unavailable')
+              }
+              console.log('Dependency audit scope: ' + scope)
+              console.log(JSON.stringify({
+                summary: report.metadata.vulnerabilities,
+                vulnerabilities: report.vulnerabilities,
+              }, null, 2))
+            } catch {
+              console.error('Audit unavailable for scope: ' + scope)
+              unavailable = true
+            }
+          }
+          if (unavailable) process.exitCode = 1
+          JS
 
   e2e:
     name: E2E (Chromium)
@@ -66,6 +127,30 @@ jobs:
 
       - name: Test agent bridge
         run: npm run test:agent-bridge
+
+      - name: Local MCP protocol integration
+        run: npm run test:integration:mcp
+
+      - name: MCP Apps E2E
+        run: |
+          npm run build:mcp
+          npm run test:e2e:mcp -- --skip-build
+
+      # Explicit synthetic visual evidence only; never upload MCP traces or protocol diagnostics.
+      - name: Upload MCP Apps visual evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: mcp-apps-synthetic-visual-evidence
+          path: |
+            /tmp/mathboard-mcp-artifacts/quadratic-light-wide.png
+            /tmp/mathboard-mcp-artifacts/quadratic-dark-wide.png
+            /tmp/mathboard-mcp-artifacts/quadratic-chalkboard-wide.png
+            /tmp/mathboard-mcp-artifacts/quadratic-light-compact.png
+            /tmp/mathboard-mcp-artifacts/quadratic-dark-compact.png
+            /tmp/mathboard-mcp-artifacts/quadratic-chalkboard-compact.png
+            /tmp/mathboard-mcp-artifacts/editable-copy-imported.png
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload Playwright diagnostics
         if: failure()

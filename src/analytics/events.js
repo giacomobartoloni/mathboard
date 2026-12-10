@@ -71,6 +71,15 @@ export const ANALYTICS_EVENTS = Object.freeze({
   LIBRARY_BROWSED: 'library_browsed',
   LIBRARY_ACTION: 'library_action',
 
+  MCP_LOCAL_USED: 'mcp_local_used',
+  MCP_LOCAL_ACTION: 'mcp_local_action',
+  MCP_VIEWER_OPENED: 'mcp_viewer_opened',
+  MCP_VIEWER_RENDER_FAILED: 'mcp_viewer_render_failed',
+  MCP_VIEWER_REFRESHED: 'mcp_viewer_refreshed',
+  MCP_VIEWER_ACTION: 'mcp_viewer_action',
+  MCP_OPEN_EDITOR_REQUESTED: 'mcp_open_editor_requested',
+  MCP_OPEN_EDITOR_RESULT: 'mcp_open_editor_result',
+
   // P1 — constants only; not wired yet
   EXTERNAL_LINK_OPENED: 'external_link_opened',
   DOCUMENT_SAVED: 'document_saved',

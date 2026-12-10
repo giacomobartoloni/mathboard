@@ -60,6 +60,7 @@ function isSoftwareNode(node) {
 const EXTRA_KNOWN_PATHS = new Set([
   '/',
   '/privacy-policy.html',
+  '/terms-of-service.html',
 ])
 
 const ASSET_EXT = /\.(css|js|svg|png|jpe?g|webp|avif|ico|woff2?|ttf|map)$/i

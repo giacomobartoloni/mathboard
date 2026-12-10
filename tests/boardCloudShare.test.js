@@ -7,7 +7,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { webcrypto } from 'node:crypto'
-import { handleShareRequest, SHARE_TTL_MS, MAX_CIPHERTEXT_BYTES } from '../worker/index.js'
+import { handleShareRequest } from '../worker/index.js'
+import { SHARE_TTL_MS, MAX_CIPHERTEXT_BYTES } from '../worker/shareStorage.js'
 import { encryptSharedBoard, decryptSharedBoard, createBoardShare, BoardShareError } from '../src/share/boardShare.js'
 import { createEmptyBoardDocument } from '../src/board/persistence/schema.js'
 

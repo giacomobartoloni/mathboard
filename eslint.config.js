@@ -27,12 +27,17 @@ export default [
   {
     files: ['**/*.{js,mjs,vue}'],
     languageOptions: {
-      ecmaVersion: 2020,
+      ecmaVersion: 2022,
       sourceType: 'module',
       globals: {
         ...globals.browser,
         ...globals.node
       }
     }
+  },
+  {
+    // Import attributes are supported by the pinned Node 22 runtime.
+    files: ['worker/mcpAnalytics.js'],
+    languageOptions: { ecmaVersion: 2025 }
   }
 ]

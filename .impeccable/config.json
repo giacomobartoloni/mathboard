@@ -1,0 +1,18 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "dist-e2e/seo/site.css",
+          "public/seo/site.css"
+        ],
+        "createdAt": "2026-12-05T07:03:45.453Z",
+        "reason": "Codex: the existing unsigned-beta preflight callout uses a warm leading accent to foreground installation safety guidance; this is a deliberate warning treatment."
+      }
+    ]
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "name": "mathboard-mcp-anonymous-preview-test",
+  "main": "./mcpPilotWorker.js",
+  "compatibility_date": "2026-02-13",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "MCP_ENABLED": "true",
+    "MCP_PREVIEW_MODE": "true",
+    "MCP_PREVIEW_ORIGIN": "https://feature-preview-mathboard-mcp.synthetic-account.workers.dev",
+    "MCP_ANALYTICS_ENABLED": "true",
+    "MCP_SERVER_ANALYTICS_ENABLED": "true",
+    "MCP_AUTH_MODE": "anonymous"
+  },
+  "assets": {
+    "directory": "../../dist-mcp",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "r2_buckets": [
+    {
+      "binding": "BOARD_SHARES",
+      "bucket_name": "mathboard-mcp-anonymous-preview-synthetic",
+      "remote": false
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "MCP_RATE_LIMITER",
+      "namespace_id": "90025",
+      "simple": {
+        "limit": 120,
+        "period": 60
+      }
+    },
+    {
+      "name": "MCP_ALLOCATION_RATE_LIMITER",
+      "namespace_id": "90026",
+      "simple": {
+        "limit": 4,
+        "period": 60
+      }
+    }
+  ],
+  "observability": {
+    "enabled": false
+  },
+  "send_metrics": false,
+  "version_metadata": {
+    "binding": "MCP_VERSION_METADATA"
+  }
+}
