@@ -87,6 +87,7 @@ test('plot parser retains numeric and domain behavior across the supported gramm
   ]
   for (const latex of cases) {
     const actual = parsePlotExpression(latex)
+    assert.deepEqual(actual.mathJson, ce.parse(latex, { canonical: false }).json, latex)
     for (const x of [0.25, 1, 3]) {
       const expected = Number(ce.parse(latex).subs({ x }).N().toString())
       close(actual.evaluate(x), expected)
@@ -96,5 +97,21 @@ test('plot parser retains numeric and domain behavior across the supported gramm
     const expression = parsePlotExpression(latex)
     assert.ok(Number.isNaN(expression.evaluate(latex.includes('x-1') ? 1 : 0)), latex)
     assert.ok(expression.continuityGuards(latex.includes('x-1') ? 1 : 0).some(value => value === 0), latex)
+  }
+})
+
+
+test('modular parser preserves full-engine numeric boxing and domain-sensitive MathJSON', () => {
+  const ce = new ComputeEngine()
+  const cases = [
+    '0', '0.25', '-0.12345', '0.00000001',
+    '0(1/x)', '(1/x)^0', '0^0',
+    '1/(x-0.12345)^2', '0.000001(x-0.12345)^{-1}',
+    '\\sqrt{0.00000001-(x-0.12345)^2}',
+    '\\sqrt{x}^2', '(-8)^{1/3}',
+  ]
+  for (const latex of cases) {
+    const actual = parsePlotExpression(latex)
+    assert.deepEqual(actual.mathJson, ce.parse(latex, { canonical: false }).json, latex)
   }
 })

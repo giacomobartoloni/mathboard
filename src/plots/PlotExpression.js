@@ -17,7 +17,8 @@ You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { ComputeEngine } from '@cortex-js/compute-engine'
+import { ComputeEngine } from '@cortex-js/compute-engine/core'
+import { LatexSyntax } from '@cortex-js/compute-engine/latex-syntax'
 
 import { PlotError } from './PlotError.js'
 export { PlotError } from './PlotError.js'
@@ -59,7 +60,8 @@ function checkInput(latex) {
 export function parsePlotExpression(latex) {
   checkInput(latex)
   const normalizedLatex = latex.trim().replace(/^(?:y\s*|f\s*\(\s*x\s*\)\s*)=\s*/, '')
-  if (!engine) engine = new ComputeEngine()
+  // Preserve noncanonical boxing without importing the full compilation bundle.
+  if (!engine) engine = new ComputeEngine({ latexSyntax: new LatexSyntax() })
   let ast
   try { ast = engine.parse(normalizedLatex, { canonical: false }).json }
   catch { fail('invalid_expression', 'LaTeX parsing failed') }
