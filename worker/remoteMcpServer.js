@@ -190,14 +190,6 @@ function runTool(handler) {
   }
 }
 
-function appOnly() {
-  return { ui: { visibility: ['app'] } }
-}
-
-function modelTool() {
-  return { ui: { visibility: ['model'] } }
-}
-
 async function loadViewerHtml(env, origin, viewerOrigin, analyticsEnabled) {
   const response = await env.ASSETS.fetch(new Request(`${origin}/mcp/viewer.html`))
   if (!response.ok) throw Object.assign(new Error('viewer_unavailable'), { code: 'storage_unavailable' })
@@ -210,7 +202,26 @@ async function loadViewerHtml(env, origin, viewerOrigin, analyticsEnabled) {
 }
 
 /** Create the official SDK server used by each stateless Worker request. */
-export function createRemoteMcpServer(env, requestUrl, { recordViewerEvent, recordCommittedOperation } = {}) {
+export function createRemoteMcpServer(env, requestUrl, {
+  recordViewerEvent, recordCommittedOperation, anonymous = false, reserveAllocation,
+} = {}) {
+  // No account authentication does not remove capability authorization.
+  const toolMeta = visibility => ({
+    ui: { visibility: [visibility] },
+    ...(anonymous ? { securitySchemes: [{ type: 'noauth' }] } : {}),
+  })
+  const appOnly = () => toolMeta('app')
+  const modelTool = () => toolMeta('model')
+
+  async function allocationError() {
+    if (!anonymous) return null
+    try {
+      if (await reserveAllocation?.()) return null
+      return toolError('rate_limited', 'New board or share allocation is temporarily limited. Try again later.', true)
+    } catch {
+      return toolError('storage_failure', 'Board allocation is temporarily unavailable.', true)
+    }
+  }
   const server = new McpServer({ name: 'MathBoard Remote MCP', version: '1.15.0' })
   const origin = new URL(requestUrl).origin
   const viewerOrigin = env.MCP_VIEWER_ORIGIN ? new URL(env.MCP_VIEWER_ORIGIN).origin : origin
@@ -276,6 +287,8 @@ export function createRemoteMcpServer(env, requestUrl, { recordViewerEvent, reco
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     _meta: modelTool(),
   }, runTool(async ({ title }) => {
+    const denied = await allocationError()
+    if (denied) return denied
     const created = await createWorkingBoard(env.BOARD_SHARES, title)
     return modelSuccess(created, 'Encrypted working board created. Use the returned capability only for authorized follow-up calls; do not repeat it in user-facing prose.')
   }))
@@ -368,6 +381,8 @@ export function createRemoteMcpServer(env, requestUrl, { recordViewerEvent, reco
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     _meta: appOnly(),
   }, runTool(async ({ ref, expectedVersion: version }) => {
+    const denied = await allocationError()
+    if (denied) return denied
     const share = await publishWorkingBoard(env.BOARD_SHARES, ref, version)
     const shareUrl = new URL('/', appOrigin)
     shareUrl.hash = `b=${share.id},${share.key}`
