@@ -77,7 +77,7 @@ test('rejects unmatched delimiters before invoking the parser', () => {
   }
 })
 
-test('standalone parser retains numeric and domain behavior across the supported grammar', () => {
+test('plot parser retains numeric and domain behavior across the supported grammar', () => {
   const ce = new ComputeEngine()
   const cases = [
     'x^2-4', '2(x+1)', '3x^2-5x+1', '\\frac{1}{2}x',
