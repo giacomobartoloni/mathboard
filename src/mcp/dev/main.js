@@ -99,6 +99,7 @@ let appTools = new Set()
 let currentBoardRef = null
 let currentFormulaId = null
 let bridge = null
+let bridgeReady = false
 let opening = false
 let requestInFlight = false
 let releaseDelayedPublicationResult = null
@@ -108,19 +109,32 @@ function showStatus(message, failed = false) {
   status.classList.toggle('host-status--error', failed)
 }
 
-// The local host deliberately owns a fixed iframe size (including compact test layouts).
-function syncContainerDimensions() {
+// AppBridge.setHostContext replaces its snapshot, not just the changed fields.
+function hostContext() {
   const { width, height } = proxyFrame.getBoundingClientRect()
-  if (bridge && width > 0 && height > 0) {
-    bridge.setHostContext({ containerDimensions: { width, height } })
+  return {
+    theme: themeChoice.value,
+    displayMode: displayChoice.value,
+    availableDisplayModes: AVAILABLE_DISPLAY_MODES,
+    containerDimensions: width > 0 && height > 0
+      ? { width, height }
+      : { maxWidth: 1120, maxHeight: 760 },
+    platform: 'web',
+    userAgent: 'MathBoard local MCP Apps host',
   }
 }
-new ResizeObserver(syncContainerDimensions).observe(viewerShell)
+
+function syncHostContext() {
+  if (bridge && bridgeReady) bridge.setHostContext(hostContext())
+}
+
+const frameResizeObserver = new ResizeObserver(syncHostContext)
+frameResizeObserver.observe(proxyFrame)
 
 function syncDisplayMode() {
   const mode = document.fullscreenElement && viewerShell.contains(document.fullscreenElement) ? 'fullscreen' : 'inline'
   displayChoice.value = mode
-  bridge?.setHostContext({ displayMode: mode })
+  syncHostContext()
   return mode
 }
 
@@ -159,6 +173,7 @@ function validateLocalShareLink(value) {
 async function closeSandbox() {
   const previousBridge = bridge
   bridge = null
+  bridgeReady = false
   if (!previousBridge) return
   try { await previousBridge.teardownResource({}) }
   finally { await previousBridge.close() }
@@ -185,14 +200,7 @@ async function startSandbox(showResult, ref) {
   const nextBridge = new AppBridge(null, { name: 'MathBoard local host', version: '1.0.0' }, {
     openLinks: {}, serverTools: {},
   }, {
-    hostContext: {
-      theme: themeChoice.value,
-      displayMode: displayChoice.value,
-      availableDisplayModes: AVAILABLE_DISPLAY_MODES,
-      containerDimensions: { maxWidth: 1120, maxHeight: 760 },
-      platform: 'web',
-      userAgent: 'MathBoard local MCP Apps host',
-    },
+    hostContext: hostContext(),
   })
   bridge = nextBridge
   nextBridge.onrequestdisplaymode = async ({ mode }) => {
@@ -286,7 +294,8 @@ async function startSandbox(showResult, ref) {
   }
   nextBridge.oninitialized = async () => {
     if (bridge !== nextBridge) return
-    syncContainerDimensions()
+    bridgeReady = true
+    syncHostContext()
     await nextBridge.sendToolInput({ arguments: { ref } })
     if (bridge !== nextBridge) return
     if (viewerResponseChoice.value === 'cancel-initial-result') {
@@ -302,8 +311,10 @@ async function startSandbox(showResult, ref) {
   // completed teardown; queued messages from that frame cannot reach this one.
   const nextFrame = proxyFrame.cloneNode(false)
   nextFrame.removeAttribute('src')
+  frameResizeObserver.unobserve(proxyFrame)
   proxyFrame.replaceWith(nextFrame)
   proxyFrame = nextFrame
+  frameResizeObserver.observe(proxyFrame)
 
   // The proxy announces readiness from its module, before iframe load is
   // guaranteed to fire. Install the SDK transport before starting navigation.
@@ -411,7 +422,7 @@ async function connect() {
 
 createButton.addEventListener('click', createQuadraticBoard)
 modifyButton.addEventListener('click', modifyEquation)
-themeChoice.addEventListener('change', () => bridge?.setHostContext({ theme: themeChoice.value }))
+themeChoice.addEventListener('change', syncHostContext)
 displayChoice.addEventListener('change', () => {
   applyDisplayMode(displayChoice.value).catch(() => {
     showStatus('The browser could not change the viewer display mode.', true)
