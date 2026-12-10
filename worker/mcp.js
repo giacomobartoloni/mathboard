@@ -93,6 +93,7 @@ export default {
       const serverEnv = { ...env, MCP_VIEWER_ORIGIN: viewerOrigin, MATHBOARD_APP_ORIGIN: appOrigin }
       return handleMcpRequest(request, serverEnv, {
         route: '/mcp',
+        corsOptions: false,
         allowedHostnames: [hostname],
         allowedOriginHostnames: [hostname],
       }, {
