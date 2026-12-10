@@ -216,3 +216,18 @@ for (const deployment of [
     })
   })
 }
+
+test('misconfigured Preview returns fixed diagnostic categories without leaking values', async () => {
+  const invalidConfig = new URL('./wrangler.mcp-preview-invalid.json', import.meta.url)
+  const origin = previewFixture.vars.MCP_PREVIEW_ORIGIN
+  await withWorker(invalidConfig, async worker => {
+    const response = await worker.fetch(origin + '/mcp')
+    assert.equal(response.status, 503)
+    assert.equal(response.headers.get('Cache-Control'), 'no-store')
+    assert.equal(response.headers.get('X-MathBoard-Preview-Config'), 'origin, token, storage, rate-limit')
+    assert.equal(await response.text(), '')
+    const asset = await worker.fetch(origin + '/mcp/viewer.html')
+    assert.equal(asset.status, 503)
+    assert.equal(asset.headers.get('X-MathBoard-Preview-Config'), null)
+  })
+})
