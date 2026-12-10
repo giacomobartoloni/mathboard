@@ -55,6 +55,7 @@ export function renderFooter(ui = {}) {
         <a href="/docs/keyboard-shortcuts/">${escapeHtml(ui.shortcuts || 'Keyboard shortcuts')}</a>
         <a href="/docs/latex/">${escapeHtml(ui.latex || 'LaTeX examples')}</a>
         <a href="/privacy-policy.html">${escapeHtml(ui.privacy || 'Privacy Policy')}</a>
+        <a href="/terms-of-service.html">${escapeHtml(ui.terms || 'Terms of Service')}</a>
         <a href="https://github.com/giacomobartoloni/mathboard">GitHub</a>
       </nav>
       <p class="footer-note">${escapeHtml(ui.footerNote || 'MathBoard is free and open source under the GNU AGPL v3.')}</p>
