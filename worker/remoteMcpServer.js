@@ -202,7 +202,11 @@ async function loadViewerHtml(env, origin, viewerOrigin, analyticsEnabled) {
   const response = await env.ASSETS.fetch(new Request(`${origin}/mcp/viewer.html`))
   if (!response.ok) throw Object.assign(new Error('viewer_unavailable'), { code: 'storage_unavailable' })
   const html = await response.text()
-  return html.replace(/<head([^>]*)>/i, `<head$1><base href="${viewerOrigin}/">${analyticsEnabled ? '<meta name="mathboard-mcp-analytics" content="enabled">' : ''}`)
+  // Only rewrite generated HTML asset attributes; never depend on the sandbox's base-uri CSP.
+  const absoluteHtml = html.replace(/(\b(?:src|href)=["'])(?:\.\.\/|\/)assets\//g, '$1' + viewerOrigin + '/assets/')
+  return analyticsEnabled
+    ? absoluteHtml.replace(/<head([^>]*)>/i, '<head$1><meta name="mathboard-mcp-analytics" content="enabled">')
+    : absoluteHtml
 }
 
 /** Create the official SDK server used by each stateless Worker request. */
@@ -214,13 +218,13 @@ export function createRemoteMcpServer(env, requestUrl, { recordViewerEvent, reco
 
   registerAppResource(server, 'MathBoard board viewer', MCP_UI_RESOURCE_URI, {
     description: 'Read-only semantic board viewer.',
-    _meta: { ui: { csp: { resourceDomains: [viewerOrigin], baseUriDomains: [viewerOrigin] } } },
+    _meta: { ui: { csp: { resourceDomains: [viewerOrigin] } } },
   }, async uri => ({
     contents: [{
       uri: uri.href,
       mimeType: RESOURCE_MIME_TYPE,
       text: await loadViewerHtml(env, origin, viewerOrigin, Boolean(recordViewerEvent)),
-      _meta: { ui: { csp: { resourceDomains: [viewerOrigin], baseUriDomains: [viewerOrigin] } } },
+      _meta: { ui: { csp: { resourceDomains: [viewerOrigin] } } },
     }],
   }))
 
