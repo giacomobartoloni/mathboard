@@ -83,6 +83,12 @@
     ],
     "observability": {
       "enabled": false
+    },
+    "version_metadata": {
+      "binding": "MCP_VERSION_METADATA"
     }
+  },
+  "version_metadata": {
+    "binding": "MCP_VERSION_METADATA"
   }
 }
