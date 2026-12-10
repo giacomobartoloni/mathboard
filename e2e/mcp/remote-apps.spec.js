@@ -296,7 +296,8 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
       path: (() => { const url = new URL(frame.url()); return url.origin + url.pathname })(),
       text: safeDiagnostic(await frame.locator('body').innerText().catch(() => '')),
     })))
-    throw new Error(`${error.message}\nBrowser diagnostics: ${JSON.stringify({
+    // eslint-disable-next-line preserve-caught-error -- Do not attach raw capability-bearing Playwright errors to CI diagnostics.
+    throw new Error(`${safeDiagnostic(error.message)}\nBrowser diagnostics: ${JSON.stringify({
       consoleErrors: consoleErrors.map(error => safeDiagnostic(error.text)),
       pageErrors: pageErrors.map(safeDiagnostic),
       failedAssets,

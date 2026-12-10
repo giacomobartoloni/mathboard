@@ -188,7 +188,10 @@ test('remote build expands a short inline iframe and renders a plot in an extern
       const automatic = lastFrame
       await frame.getByRole('button', { name: 'Fit to board' }).click()
       const afterFit = await measure()
-      throw new Error(`${error.message}\nExternal sandbox diagnostics: ${JSON.stringify({
+      const message = [created.ref.id, created.ref.key, fixture.vars.MCP_PILOT_TOKEN]
+        .filter(Boolean).reduce((value, secret) => value.replaceAll(secret, '[redacted]'), error.message)
+      // eslint-disable-next-line preserve-caught-error -- Raw Playwright errors may contain synthetic capabilities.
+      throw new Error(`${message}\nExternal sandbox diagnostics: ${JSON.stringify({
         automatic, afterFit, blobWorker: workerUrls.some(url => url.startsWith('blob:' + sandboxOrigin)),
         pageErrorCount: errors.length,
       })}`)

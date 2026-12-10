@@ -17,7 +17,7 @@
     "build": "npm run build:app && npm run build:seo",
     "build:e2e": "vite build --mode e2e --outDir dist-e2e",
     "preview": "vite preview",
-    "lint": "eslint --ext .js,.mjs,.vue --ignore-pattern /worker/mcpAnalytics.js src/ dev-agent/ e2e-agent/ e2e/mcp/ worker/ tools/vite/ tools/mcp-local.mjs tools/mcp-viewer-server.mjs playwright.agent.config.js playwright.mcp.config.js vite.config.js && node --check worker/mcpAnalytics.js",
+    "lint": "eslint --ext .js,.mjs,.vue src/ dev-agent/ e2e-agent/ e2e/mcp/ worker/ tools/vite/ tools/mcp-local.mjs tools/mcp-viewer-server.mjs playwright.agent.config.js playwright.mcp.config.js vite.config.js && node --check worker/mcpAnalytics.js",
     "test": "npm run test:unit",
     "test:unit": "node --test tests/*.test.js",
     "test:integration:r2": "node --test tests/integration/workingBoardsR2.test.js",
