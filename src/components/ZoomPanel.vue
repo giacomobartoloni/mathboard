@@ -47,9 +47,9 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
         :disabled="disabled" @click="$emit('cycle-theme')">
         <font-awesome-icon :icon="['fas', themeIcon]" />
       </button>
-      <button type="button" class="zoom-button snap-toggle" :class="{ 'snap-enabled': snapToGridEnabled }"
+      <button v-if="snapToGridEnabled !== null" type="button" class="zoom-button snap-toggle" :class="{ 'snap-enabled': snapToGridEnabled }"
         aria-label="Snap to Grid" title="Snap to Grid" :aria-pressed="snapToGridEnabled ? 'true' : 'false'"
-        @click="$emit('toggle-snap-to-grid')">
+        :disabled="disabled" @click="$emit('toggle-snap-to-grid')">
         <font-awesome-icon :icon="['fas', 'magnet']" aria-hidden="true" />
       </button>
       <button v-if="fullscreenSupported" type="button" class="zoom-button fullscreen-toggle"
@@ -87,7 +87,7 @@ export default {
     },
     snapToGridEnabled: {
       type: Boolean,
-      default: false
+      default: null
     },
     fullscreenSupported: {
       type: Boolean,
