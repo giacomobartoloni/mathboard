@@ -1704,6 +1704,12 @@ div#boardcontainer:focus {
   z-index: 5;
   pointer-events: none;
 }
+@media (max-width: 600px) {
+  /* ZoomPanel spans the bottom edge here, including its safe-area offset. */
+  .selection-overlay {
+    bottom: calc(56px + max(12px, env(safe-area-inset-bottom)));
+  }
+}
 #boardcontainer canvas {
   width: 100%;
   height: 100%;
