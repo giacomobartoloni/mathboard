@@ -76,16 +76,26 @@ test('F042 magnetic object drag is invisible, undoable and locally configurable'
   expect(persisted.objects[0].top).toBeCloseTo(snapped.objects[0].top, 3)
 })
 
-test('F042 does not snap free placement when disabled', async ({ page }) => {
-  await gotoBoard(page)
-  const toggle = page.getByRole('button', { name: 'Snap to Grid', exact: true })
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
-  await page.evaluate(() => window.__MATHBOARD_E2E__.createObjects([
-    { type: 'rect', left: 281, top: 181, width: 80, height: 60, strokeWidth: 0 },
-  ], { select: true }))
-  await dragBy(page, { x: 321, y: 220 }, { x: 18.4, y: 18.4 })
-  const state = await getBoardState(page)
-  expect(state.objects[0].left).toBeCloseTo(299.4, 0)
-  expect(state.objects[0].top).toBeCloseTo(199.4, 0)
-  expect(state.history.tipType).toBe('modify')
-})
+for (const mode of ['disabled', 'bypassed with Alt']) {
+  test(`F042 allows free placement when ${mode}`, async ({ page }) => {
+    await gotoBoard(page)
+    const toggle = page.getByRole('button', { name: 'Snap to Grid', exact: true })
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await page.evaluate(() => window.__MATHBOARD_E2E__.createObjects([
+      { type: 'rect', left: 281, top: 181, width: 80, height: 60, strokeWidth: 0 },
+    ], { select: true }))
+    if (mode === 'bypassed with Alt') {
+      await toggle.click()
+      await page.keyboard.down('Alt')
+    }
+    await dragBy(page, { x: 321, y: 220 }, { x: 18.4, y: 18.4 })
+    if (mode === 'bypassed with Alt') {
+      await page.keyboard.up('Alt')
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    }
+    const state = await getBoardState(page)
+    expect(state.objects[0].left).toBeCloseTo(299.4, 0)
+    expect(state.objects[0].top).toBeCloseTo(199.4, 0)
+    expect(state.history.tipType).toBe('modify')
+  })
+}
