@@ -13,6 +13,7 @@ import { handleShareRequest } from '../../worker/index.js'
 import { decryptSharedBoard } from '../../src/share/boardShareCrypto.js'
 
 const candidateConfig = new URL('../../wrangler.mcp.json', import.meta.url)
+const disabledConfig = new URL('./wrangler.mcp-disabled.json', import.meta.url)
 const fixtureConfig = new URL('./wrangler.mcp-pilot.json', import.meta.url)
 const previewConfig = new URL('./wrangler.mcp-preview.json', import.meta.url)
 const fixture = JSON.parse(await readFile(fixtureConfig, 'utf8'))
@@ -48,9 +49,11 @@ async function deploymentFetch(worker, token, input, init) {
   return response
 }
 
-test('the candidate Wrangler configuration defaults to disabled, including matching static assets', async () => {
+test('the production MCP configuration enables anonymous admission with isolated Previews', async () => {
   const config = JSON.parse(await readFile(candidateConfig, 'utf8'))
-  assert.equal(config.vars.MCP_ENABLED, 'false')
+  assert.equal(config.vars.MCP_ENABLED, 'true')
+  assert.equal(config.vars.MCP_SERVER_ORIGIN, 'https://mcp.mathboard.app')
+  assert.equal(config.vars.MCP_VIEWER_ORIGIN, config.vars.MCP_SERVER_ORIGIN)
   assert.equal(config.vars.MCP_AUTH_MODE, 'anonymous')
   assert.equal(Object.hasOwn(config.previews.vars, 'MCP_AUTH_MODE'), false)
   for (const deployment of [config, config.previews]) {
@@ -58,7 +61,8 @@ test('the candidate Wrangler configuration defaults to disabled, including match
   }
   assert.equal(config.vars.MCP_ANALYTICS_ENABLED, 'false')
   assert.equal(config.vars.MCP_SERVER_ANALYTICS_ENABLED, 'false')
-  assert.equal(config.vars.MATHBOARD_APP_ORIGIN, '')
+  assert.equal(config.vars.MATHBOARD_APP_ORIGIN, 'https://mathboard.app')
+  assert.deepEqual(config.routes, [{ pattern: 'mcp.mathboard.app', custom_domain: true }])
   assert.equal(Object.hasOwn(config.vars, 'MCP_PILOT_TOKEN'), false)
   assert.equal(config.assets.run_worker_first, true)
   assert.equal(config.workers_dev, false)
@@ -81,12 +85,50 @@ test('the candidate Wrangler configuration defaults to disabled, including match
     .map(binding => binding.namespace_id)
   assert.ok(config.previews.ratelimits.every(binding => !productionNamespaces.includes(binding.namespace_id)))
   assert.equal(config.observability.enabled, false)
-  assert.equal(config.r2_buckets[0].remote, false)
-  assert.notEqual(config.r2_buckets[0].bucket_name, 'mathboard-board-shares')
+  assert.equal(config.r2_buckets[0].remote ?? false, false)
+  assert.equal(config.r2_buckets[0].binding, 'BOARD_SHARES')
+  assert.equal(config.r2_buckets[0].bucket_name, 'mathboard-board-shares')
+  assert.equal(config.r2_buckets[0].bucket_name, editor.r2_buckets[0].bucket_name)
+  assert.equal(new Set(productionNamespaces).size, productionNamespaces.length)
+})
 
+test('the enabled production configuration serves only the intended MCP surface in local workerd', async () => {
+  const config = JSON.parse(await readFile(candidateConfig, 'utf8'))
+  assert.equal(config.r2_buckets[0].remote ?? false, false)
   await withWorker(candidateConfig, async worker => {
     const origin = config.vars.MCP_SERVER_ORIGIN
-    for (const path of ['/mcp', '/mcp/viewer.html', '/assets/unknown.js']) {
+    const viewer = await worker.fetch(origin + '/mcp/viewer.html')
+    assert.equal(viewer.status, 200)
+    assert.equal(viewer.headers.get('Access-Control-Allow-Origin'), '*')
+    await viewer.body.cancel()
+    assert.equal((await worker.fetch(origin + '/')).status, 404)
+    assert.equal((await worker.fetch(origin + '/api/shares')).status, 404)
+    assert.equal((await worker.fetch('https://other.example/mcp/viewer.html')).status, 403)
+    const client = new Client({ name: 'Production configuration test', version: '1.0.0' })
+    try {
+      await client.connect(new StreamableHTTPClientTransport(new URL(origin + '/mcp'), {
+        fetch: (input, init) => deploymentFetch(worker, null, input, init),
+      }))
+      const { tools } = await client.listTools()
+      assert.ok(tools.length > 0)
+      for (const tool of tools) assert.deepEqual(tool._meta.securitySchemes, [{ type: 'noauth' }])
+    } finally {
+      await client.close()
+    }
+  })
+})
+
+test('the MCP kill switch blocks protocol and viewer assets in local workerd', async () => {
+  const config = JSON.parse(await readFile(disabledConfig, 'utf8'))
+  assert.equal(config.vars.MCP_ENABLED, 'false')
+  assert.equal(config.r2_buckets[0].remote, false)
+
+  await withWorker(disabledConfig, async worker => {
+    const origin = config.vars.MCP_SERVER_ORIGIN
+    const html = await readFile(new URL('../../dist-mcp/mcp/viewer.html', import.meta.url), 'utf8')
+    const modulePath = /src="\.\.(\/assets\/[^"]+\.js)"/.exec(html)?.[1]
+    assert.ok(modulePath)
+    for (const path of ['/mcp', '/mcp/viewer.html', modulePath, '/assets/unknown.js']) {
       const response = await worker.fetch(origin + path)
       assert.equal(response.status, 404)
       assert.equal(response.headers.get('Cache-Control'), 'no-store')
