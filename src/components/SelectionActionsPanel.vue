@@ -46,10 +46,8 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
         <span>Font</span>
         <select aria-label="Text font family" :value="textStyle.fontFamily"
           @change="$emit('text-style', { fontFamily: $event.target.value })">
-          <option value="Arial">Sans</option>
-          <option value="serif">Serif</option>
-          <option value="monospace">Mono</option>
-          <option v-if="!fontFamilies.includes(textStyle.fontFamily)"
+          <option v-for="(label, family) in fontFamilies" :key="family" :value="family">{{ label }}</option>
+          <option v-if="!Object.hasOwn(fontFamilies, textStyle.fontFamily)"
             :value="textStyle.fontFamily">{{ textStyle.fontFamily }}</option>
         </select>
       </label>
@@ -67,7 +65,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 </template>
 
 <script>
-import { PANEL_ACTION_GAP, PANEL_BUTTON, PANEL_PAD } from '../config/selectionActions'
+import { PANEL_ACTION_GAP, PANEL_BUTTON, PANEL_PAD, TEXT_PANEL_WIDTH } from '../config/selectionActions'
 
 const ACTION_CATALOG = {
   edit: {
@@ -115,7 +113,7 @@ export default {
       return this.selectionType === 'text' && Boolean(this.textStyle)
     },
     fontFamilies() {
-      return ['Arial', 'serif', 'monospace']
+      return { Arial: 'Sans', serif: 'Serif', monospace: 'Mono' }
     },
     fontSizes() {
       return [16, 24, 32, 48, 64, 96]
@@ -133,6 +131,7 @@ export default {
     },
     metricsStyle() {
       return {
+        width: this.isTextSelection ? `${TEXT_PANEL_WIDTH}px` : undefined,
         left: `${this.x}px`,
         top: `${this.y}px`,
         '--selection-action-size': `${PANEL_BUTTON}px`,
@@ -166,6 +165,7 @@ export default {
 }
 
 .selection-actions button {
+  align-self: center;
   appearance: none;
   box-sizing: border-box;
   width: var(--selection-action-size);
@@ -197,25 +197,27 @@ export default {
   outline: 2px solid var(--text-primary);
   outline-offset: 2px;
 }
-  .text-style-controls {
-    display: grid;
-    gap: 4px;
-    width: 100%;
-  }
-  .text-style-controls label {
-    display: grid;
-    gap: 2px;
-    font-size: 11px;
-    color: var(--text-primary);
-  }
-  .text-style-controls select {
-    width: 100%;
-    min-width: 0;
-    height: 27px;
-    font-size: 12px;
-    color: var(--text-primary);
-    background: var(--surface-secondary);
-    border: 1px solid var(--border-color);
-    border-radius: 4px;
-  }
+
+.text-style-controls {
+  display: contents;
+}
+.text-style-controls label {
+  display: grid;
+  height: var(--selection-action-size);
+  grid-template-columns: minmax(0, 1fr);
+  line-height: 15px;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--text-primary);
+}
+.text-style-controls select {
+  width: 100%;
+  min-width: 0;
+  height: 27px;
+  font-size: 12px;
+  color: var(--text-primary);
+  background: var(--surface-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+}
 </style>
