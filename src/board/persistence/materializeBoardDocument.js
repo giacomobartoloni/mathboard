@@ -30,7 +30,7 @@ import {
  * Does not modify the live canvas.
  *
  * @param {object} rawDoc
- * @param {{ buildFormula: Function }} options
+ * @param {{ buildFormula: Function, prepare?: Function }} options
  * @returns {Promise<{ document: object, objects: object[] }>}
  */
 export async function materializeBoardDocument(rawDoc, options = {}) {
@@ -56,6 +56,7 @@ export async function materializeBoardDocument(rawDoc, options = {}) {
   }
 
   try {
+    await options.prepare?.(doc)
     const objects = await materializeBoardObjects(doc.objects, {
       buildFormula,
       buildPlot: options.buildPlot,
@@ -72,7 +73,8 @@ export async function materializeBoardDocument(rawDoc, options = {}) {
     }
     throw new BoardDocumentError(
       BOARD_DOCUMENT_ERROR_CODES.MATERIALIZE_FAILED,
-      error?.message || String(error),
+      undefined,
+      { cause: error },
     )
   }
 }

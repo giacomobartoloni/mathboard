@@ -32,6 +32,11 @@ export class MathJaxSvgFormulaRenderer {
     this.mathJaxRuntime = mathJaxRuntime
   }
 
+  /** Initialize the lazy engine without typesetting a formula. */
+  async prepare() {
+    await this.mathJaxRuntime.getEngine()
+  }
+
   async render({ latex, position, ink }) {
     // `html` / `inkIsLight` from DrawBoard are intentionally ignored.
     let svg

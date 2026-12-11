@@ -20,7 +20,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 import { renderOpenBoardCTA, renderResourceCard } from '../lib/render-components.mjs'
 
 export default {
-  lastmod: '2026-10-26',
+  lastmod: '2026-12-02',
   path: '/resources/',
   title: 'MathBoard Resources — Guides, LaTeX and Shortcuts',
   description:
@@ -51,6 +51,12 @@ export default {
           headingLevel: 3,
         })}
         ${renderResourceCard({
+          href: '/interactive-whiteboard/',
+          title: 'Interactive whiteboard for maths teaching',
+          description: 'Classroom display setup, input checks and a worked maths activity.',
+          headingLevel: 3,
+        })}
+        ${renderResourceCard({
           href: '/download/',
           title: 'Download MathBoard Desktop',
           description: 'Desktop beta installers for macOS, Windows and Linux, with security and installation guides.',
@@ -65,6 +71,12 @@ export default {
           href: '/examples/graph-linear-function/',
           title: 'Graph a linear function by hand',
           description: 'A worked example for tutors: slope, y-intercept, points and a MathBoard drawing walkthrough.',
+          headingLevel: 3,
+        })}
+        ${renderResourceCard({
+          href: '/examples/spot-the-wrong-slope/',
+          title: 'Spot the wrong slope',
+          description: 'A five-to-eight-minute classroom activity with a diagnostic question, worked correction and editable board files.',
           headingLevel: 3,
         })}
         ${renderResourceCard({

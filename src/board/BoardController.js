@@ -22,7 +22,7 @@ import { validateLayoutOptions, sceneSafeArea, planLayout, unionBounds } from '.
 import { getMathBoardObjectId, ensureMathBoardObjectId, regenerateMathBoardObjectIds } from './ids.js'
 import { materializeBoardObjects, disposeMaterializedObject } from './objects/materialize.js'
 import { normalizeCreateOrigins } from './objects/normalizeCreateOrigins.js'
-import { normalizeExplicitPaint } from './objects/normalizeExplicitPaint.js'
+import { normalizeExplicitPaint, normalizeUpdatePaint } from './objects/normalizeExplicitPaint.js'
 import { readSemanticBoardObject, toBoardDocumentNode } from './objects/serialize.js'
 import { validateCreateSpec, validateObjectPatch } from './objects/validateCreateSpec.js'
 import { TRANSFORM_KEYS } from './objects/constants.js'
@@ -244,7 +244,7 @@ export class BoardController {
     validateObjectPatch(patch, this._policy.kindOf(object))
     patch = structuredClone(patch)
     const hasPaint = 'fill' in patch || 'stroke' in patch
-    if (hasPaint && !('mathboardInkMode' in patch)) patch.mathboardInkMode = 'fixed'
+    patch = normalizeUpdatePaint(patch, this._policy.kindOf(object))
     if (this._policy.isPlot(object)) {
       const merged = { ...this._read(object), ...patch }
       try { validateCreateSpec(merged) }
@@ -255,12 +255,6 @@ export class BoardController {
       return this._replaceFormula(canvas, object, patch, options)
     }
     if (this._policy.isFormula(object)) {
-      // Canonicalize the patch before merging with the retained semantic node:
-      // a new stroke must replace an older fill, rather than lose precedence.
-      if (hasPaint) {
-        patch.fill = 'fill' in patch ? patch.fill : patch.stroke
-        delete patch.stroke
-      }
       if ('latex' in patch || hasPaint || 'mathboardInkMode' in patch) {
         const current = this._read(object)
         if (Object.keys(patch).every((key) => patch[key] === current[key])) return current

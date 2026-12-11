@@ -22,6 +22,10 @@ npm run preview      # serve the dist/ build locally
 npm run lint         # eslint (vue3-essential + eslint:recommended); reports, does not fix
 npm run test         # alias for test:unit
 npm run test:unit    # node:test suite in tests/
+npm run test:integration:r2 # isolated local Wrangler R2 binding tests (no cloud access)
+npm run test:integration:workerd # local workerd runtime tests
+npm run test:integration:mcp # local-only build and official MCP client tests
+npm run test:e2e:mcp # local-only MCP Apps browser acceptance
 npm run test:e2e:install # download Playwright Chromium (once per machine / after upgrades)
 npm run test:e2e     # build:e2e + Playwright Chromium P0 suite
 npm run test:e2e:ui  # same with Playwright UI
@@ -49,12 +53,12 @@ For the combined local Programmable Board acceptance/release gate (F014–F020 a
 - **`fabricStaticCanvas.js`** is a **mixin** (not a component), provides `isDrawingMode` prop
 - **Event naming**: kebab-case (`@request-formula`, `@edit-formula`, `@text-editing-completed`)
 - **Tools** (select/pan/pencil/font/formula/shapes/stamps) communicate via props+events from ToolsPanel through App to DrawBoard
-- **Stamps**: portable base64url JSON in `src/stamps/`; `insertStamp` adds a Group at viewport center with board-default AUTO ink for kit objects; `bootstrapFromStamp` clears board + resets history (URL `#s=`). Share selection: Ctrl/Cmd+Shift+L opens a modal with `#s=` URL (`exportSelectionToStamp`). About lists shipped shortcuts from `SHORTCUT_HELP` in `src/config/shortcuts.js`. ADR: `docs/adr/0003-stamp-transfer-format.md`
+- **Stamps**: portable base64url JSON in `src/stamps/` (v1 for plot-free selections; v2 for semantic plots); `insertStamp` adds a Group at viewport center with board-default AUTO ink for kit objects; `bootstrapFromStamp` clears board + resets history (URL `#s=`). Share selection: Ctrl/Cmd+Shift+L opens a modal with `#s=` URL (`exportSelectionToStamp`). About lists shipped shortcuts from `SHORTCUT_HELP` in `src/config/shortcuts.js`. ADR: `docs/adr/0003-stamp-transfer-format.md`
 - **Grouping**: permanent Fabric `Group`; selection panel + Ctrl/Cmd+G / Ctrl/Cmd+Shift+G; history commands `group` / `ungroup`
 
 ## Key implementation details
 
-- **Formulas**: FormulaModal uses KaTeX for entry/preview/validation. Board formulas use `MathJaxSvgFormulaRenderer` → MathJax SVG → Fabric vector `FormulaObject` (atomic Group). LaTeX remains source of truth; Stamp v1 persists semantic formula nodes, not path soup. MathJax NewCM dynamic SVG font ranges load via Vite same-origin chunks (no CDN). ADR: `docs/adr/0004-semantic-object-model-and-renderer-boundaries.md`
+- **Formulas**: FormulaModal uses KaTeX for entry/preview/validation. Board formulas use `MathJaxSvgFormulaRenderer` → MathJax SVG → Fabric vector `FormulaObject` (atomic Group). LaTeX remains source of truth; Stamp persists semantic formula nodes and v2 semantic plot nodes, not path soup. MathJax NewCM dynamic SVG font ranges load via Vite same-origin chunks (no CDN). ADR: `docs/adr/0004-semantic-object-model-and-renderer-boundaries.md`
 - **Undo/redo**: command log, one entry per gesture, limit 50. Decision: `docs/adr/0001-command-log-history.md`
 - **Pan**: manipulates `viewportTransform[4/5]` directly
 - **Zoom**: `canvas.setZoom()`, clamp 0.1–5x
@@ -64,7 +68,7 @@ For the combined local Programmable Board acceptance/release gate (F014–F020 a
 
 ## Deployment
 
-- **GitHub Actions** (`.github/workflows/main.yml`) — workflow `CI`, jobs `Quality` and `E2E (Chromium)` (`needs: quality`). Triggers: push/PR to `main`/`develop`, plus `workflow_dispatch`. Quality: `npm ci`, lint, `test:unit`, build, `assert:no-e2e-hook`. E2E: Playwright Chromium against `dist-e2e/`; on failure uploads `playwright-report/` + `test-results/` (7-day retention). No `continue-on-error`, no deploy job, no secrets. Progressive gating: require Quality first; make E2E required only after it is stable on `develop`/`main`.
+- **GitHub Actions** (`.github/workflows/main.yml`) — workflow `CI`, jobs `Quality` and `E2E (Chromium)` (`needs: quality`). Triggers: push/PR to `main`/`develop`, plus `workflow_dispatch`. Quality: `npm ci`, lint, `test:unit`, `test:integration:r2`, `test:integration:workerd`, production build, `assert:no-e2e-hook`, and production MCP isolation against the production Wrangler configuration and built assets. E2E: Playwright Chromium against `dist-e2e/`, agent bridge E2E, local MCP protocol integration, then MCP Apps E2E reusing the local-only build via `--skip-build` (separate service lifetimes and temporary R2 state). On failure uploads `playwright-report/` + `test-results/` (7-day retention); MCP Apps diagnostics containing capabilities are kept outside these automatic artifact paths. No `continue-on-error`, no deploy job, no secrets. Progressive gating: require Quality first; make E2E required only after it is stable on `develop`/`main`.
 - **Cloudflare** is the deployment target: `wrangler.json` serves `./dist` as static assets.
 - Firebase is not used: no dependency, runtime import, or deploy step.
 

@@ -5,10 +5,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 */
 
 // This Worker handles opaque encrypted snapshots only. It never receives decryption keys.
-export const SHARE_TTL_MS = 90 * 24 * 60 * 60 * 1000
-export const MAX_CIPHERTEXT_BYTES = 2 * 1024 * 1024
+import { MAX_CIPHERTEXT_BYTES, SHARE_ID_PATTERN, storeShareCiphertext } from './shareStorage.js'
 const KEY_PREFIX = 'boards/'
-const ID_PATTERN = /^[A-Za-z0-9_-]{22}$/
+const PERMANENT_KEY_PREFIX = 'permanent/'
+const ID_PATTERN = SHARE_ID_PATTERN
 const STATIC_HEADERS = {
   'Cache-Control': 'no-store',
   'X-Content-Type-Options': 'nosniff',
@@ -28,11 +28,6 @@ const cors = (origin, requestUrl) => allowedOrigin(origin, requestUrl)
 // Only fixed reason codes reach Workers Logs, never board content or link secrets.
 function logShareFailure(operation, reason) {
   console.error(JSON.stringify({ event: 'board_share_failure', operation, reason }))
-}
-
-function idFromRandomBytes(bytes) {
-  const binary = Array.from(bytes, byte => String.fromCharCode(byte)).join('')
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')
 }
 
 async function readBounded(body, limit) {
@@ -95,36 +90,47 @@ export async function handleShareRequest(request, env) {
     if (!ciphertext) return json({ error: 'too_large' }, 413, corsHeaders)
     if (ciphertext.byteLength < 29) return json({ error: 'invalid_payload' }, 400, corsHeaders)
 
-    const id = idFromRandomBytes(crypto.getRandomValues(new Uint8Array(16)))
-    const expiresAt = Date.now() + SHARE_TTL_MS
+    let share
     try {
-      await env.BOARD_SHARES.put(KEY_PREFIX + id, ciphertext, {
-        customMetadata: { expiresAt: String(expiresAt) },
-        httpMetadata: { contentType: 'application/octet-stream' },
-      })
+      share = await storeShareCiphertext(env.BOARD_SHARES, ciphertext)
     } catch {
       logShareFailure('upload', 'storage_write_failed')
       return json({ error: 'unavailable' }, 503, corsHeaders)
     }
-    return json({ id, expiresAt: new Date(expiresAt).toISOString() }, 201, corsHeaders)
+    return json(share, 201, corsHeaders)
   }
 
   if (request.method === 'GET' && url.pathname.startsWith('/api/shares/')) {
     const id = url.pathname.slice('/api/shares/'.length)
     if (!ID_PATTERN.test(id)) return json({ error: 'invalid_id' }, 400, corsHeaders)
     let stored
-    try { stored = await env.BOARD_SHARES.get(KEY_PREFIX + id) }
-    catch {
+    let expired = false
+    try {
+      stored = await env.BOARD_SHARES.get(KEY_PREFIX + id)
+      if (stored) {
+        const expiresAt = Number(stored.customMetadata?.expiresAt)
+        expired = !Number.isFinite(expiresAt) || Date.now() >= expiresAt
+      }
+      // Only manually promoted ciphertext can live outside the 90-day lifecycle prefix.
+      if (!stored || expired) {
+        const permanent = await env.BOARD_SHARES.get(PERMANENT_KEY_PREFIX + id)
+        if (permanent) {
+          stored = permanent
+          expired = false
+        }
+      }
+    } catch {
       logShareFailure('download', 'storage_read_failed')
       return json({ error: 'unavailable' }, 503, corsHeaders)
     }
     if (!stored) return json({ error: 'not_found' }, 404, corsHeaders)
-    const expiresAt = Number(stored.customMetadata?.expiresAt)
-    if (!Number.isFinite(expiresAt) || Date.now() >= expiresAt) {
-      return json({ error: 'expired' }, 410, corsHeaders)
-    }
+    if (expired) return json({ error: 'expired' }, 410, corsHeaders)
+    const provenance = stored.customMetadata?.shareSource === 'mcp'
+      ? { 'X-MathBoard-Share-Source': 'mcp',
+        ...(allowedOrigin(origin, url) ? { 'Access-Control-Expose-Headers': 'X-MathBoard-Share-Source' } : {}) }
+      : {}
     return new Response(stored.body, { status: 200, headers: {
-      ...STATIC_HEADERS, ...corsHeaders, 'Content-Type': 'application/octet-stream',
+      ...STATIC_HEADERS, ...corsHeaders, ...provenance, 'Content-Type': 'application/octet-stream',
     } })
   }
   return json({ error: 'not_found' }, 404, corsHeaders)

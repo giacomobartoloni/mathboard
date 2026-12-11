@@ -75,3 +75,45 @@ test('worker load failures release resources and report a typed recoverable erro
     globalThis.Worker = previous
   }
 })
+
+test('an injected sandbox worker uses the same cancellation and failure lifecycle', async () => {
+  const previous = globalThis.Worker
+  delete globalThis.Worker
+  try {
+    let terminated = 0
+    const worker = { postMessage() {}, terminate() { terminated++ } }
+    const controller = new AbortController()
+    const pending = computePlotAsync(spec, { signal: controller.signal, createWorker: () => worker })
+    controller.abort()
+    await assert.rejects(pending, { code: 'cancelled' })
+    assert.equal(terminated, 1)
+    await assert.rejects(computePlotAsync(spec, {
+      createWorker: () => { throw new Error('worker blocked') },
+    }), { code: 'evaluator_failure' })
+    assert.equal(terminated, 1)
+  } finally {
+    if (previous === undefined) delete globalThis.Worker
+    else globalThis.Worker = previous
+  }
+})
+
+test('worker diagnostics are separate from the graph result and best effort', async () => {
+  const result = { curves: ['M 0 0 L 1 1'] }
+  const measurements = []
+  const worker = {
+    terminate() {},
+    postMessage() {
+      this.onmessage({ data: {
+        result, timings: { total: 0, plot_parse: 0, plot_sample: 0, plot_geometry: 0, private: 1 },
+      } })
+    },
+  }
+  assert.equal(await computePlotAsync(spec, {
+    createWorker: () => worker,
+    onTiming: (phase, duration) => { measurements.push({ phase, duration }); throw new Error('diagnostics failure') },
+  }), result)
+  assert.deepEqual(measurements.map(x => x.phase), [
+    'plot_worker', 'plot_worker_overhead', 'plot_parse', 'plot_sample', 'plot_geometry',
+  ])
+  assert.ok(measurements.every(x => Number.isFinite(x.duration) && x.duration >= 0))
+})

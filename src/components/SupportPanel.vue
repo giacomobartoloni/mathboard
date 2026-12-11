@@ -123,6 +123,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
         <div class="legal-links">
           <a href="/resources/" @click="onSiteLink($event, '/resources/')">Resources</a>
           <a href="/privacy-policy.html" target="_blank" rel="noopener noreferrer" @click="onSiteLink($event, '/privacy-policy.html')">Privacy Policy</a>
+          <a href="/terms-of-service.html" target="_blank" rel="noopener noreferrer" @click="onSiteLink($event, '/terms-of-service.html')">Terms of Service</a>
           <a v-if="!desktopRuntime" href="https://www.simpleanalytics.com/" target="_blank" rel="noopener noreferrer">
             <svg class="analytics-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path d="M1.019 13.019h3.849V24h-3.85zm8.943-6.68h3.85V24h-3.85zM19.132 0h3.85v24h-3.85z" />
@@ -234,11 +235,6 @@ export default {
 }
 
 @media (max-width: 768px) {
-  .support-panel {
-    top: auto;
-    bottom: max(80px, calc(env(safe-area-inset-bottom) + 68px));
-  }
-
   .about-label {
     display: none;
   }
@@ -249,6 +245,12 @@ export default {
     min-width: 40px;
     min-height: 40px;
     gap: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .support-panel {
+    bottom: max(80px, calc(env(safe-area-inset-bottom) + 68px));
   }
 }
 

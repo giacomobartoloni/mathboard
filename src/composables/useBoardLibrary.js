@@ -72,7 +72,7 @@ export function useBoardLibrary({ isReady, getWorkspace, getSidebar, resetSelect
       else if (action === 'unarchive-open') {
         await workspace.unarchive({ boardId })
         try { await workspace.open({ boardId }) }
-        catch (error) { throw new Error(`Board restored but could not be opened. ${error?.message || ''}`.trim()) }
+        catch (error) { throw new Error(`Board restored but could not be opened. ${error?.message || ''}`.trim(), { cause: error }) }
       }
       else if (action === 'rename') await workspace.rename({ boardId, title })
       else if (action === 'archive') await workspace.archive({ boardId })

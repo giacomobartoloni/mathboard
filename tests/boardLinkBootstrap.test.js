@@ -139,3 +139,18 @@ test('Board import failure reports only its stage and never leaves a key in the 
     restoreLocation()
   }
 })
+
+test('MCP share provenance is attributed only after successful import and fragment removal', async () => {
+  const board = createEmptyBoardDocument('Synthetic')
+  const { bytes, key } = await encryptSharedBoard(board)
+  const restore = fakeLocation(`https://mathboard.app/#b=${'A'.repeat(22)},${key}`)
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response(bytes, { headers: { 'X-MathBoard-Share-Source': 'mcp' } })
+  try {
+    const f = fixture({ bootstrapSharedBoard: async document => assert.deepEqual(document, board) })
+    assert.equal(await f.bootstrapSharedBoardFromUrl(), true)
+    assert.equal(window.location.hash, '')
+    assert.equal(f.analyticsSawShareKey(), false)
+    assert.deepEqual(f.events, [{ name: ANALYTICS_EVENTS.BOARD_SHARE_OPENED, metadata: { share_source: 'mcp' } }])
+  } finally { globalThis.fetch = originalFetch; restore() }
+})

@@ -23,9 +23,17 @@ import { createPlotTransform, clipMathSegment } from './PlotGeometry.js'
 import { validatePlotSpec } from './plotSpec.js'
 import { PlotError } from './PlotError.js'
 
-export function computePlot(spec) {
+export function computePlot(spec, onTiming) {
   validatePlotSpec(spec)
-  const result = samplePlot(parsePlotExpression(spec.latex), spec.mathWindow)
+  const report = (phase, start) => {
+    try { onTiming?.(phase, performance.now() - start) } catch { /* Diagnostics are best effort. */ }
+  }
+  const parseStart = performance.now()
+  const expression = parsePlotExpression(spec.latex)
+  report('plot_parse', parseStart)
+  const sampleStart = performance.now()
+  const result = samplePlot(expression, spec.mathWindow)
+  report('plot_sample', sampleStart)
   if (result.status === 'no_real_samples')
     throw new PlotError(
       'no_real_samples',
@@ -36,6 +44,7 @@ export function computePlot(spec) {
       'computation_limit',
       'This graph needs too much computation. Try a smaller interval or simpler expression.'
     )
+  const geometryStart = performance.now()
   const t = createPlotTransform(spec.mathWindow, spec.frame),
     curves = [],
     dots = []
@@ -120,6 +129,7 @@ export function computePlot(spec) {
     axes.push(`M ${xZero} 0 L ${xZero} ${spec.frame.height}`)
   if (spec.axes && w.yMin <= 0 && w.yMax >= 0)
     axes.push(`M 0 ${yZero} L ${spec.frame.width} ${yZero}`)
+  report('plot_geometry', geometryStart)
   return {
     curves,
     dots,

@@ -1,0 +1,111 @@
+{
+  "name": "mathboard-mcp",
+  "main": "worker/mcp.js",
+  "compatibility_date": "2026-02-13",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "preview_urls": true,
+  "routes": [
+    {
+      "pattern": "mcp.mathboard.app",
+      "custom_domain": true
+    }
+  ],
+  "vars": {
+    "MCP_ENABLED": "false",
+    "MCP_SERVER_ORIGIN": "https://mcp.mathboard.app",
+    "MCP_VIEWER_ORIGIN": "https://mcp.mathboard.app",
+    "MATHBOARD_APP_ORIGIN": "",
+    "MCP_ANALYTICS_ENABLED": "false",
+    "MCP_SERVER_ANALYTICS_ENABLED": "false",
+    "MCP_AUTH_MODE": "anonymous"
+  },
+  "assets": {
+    "directory": "./dist-mcp",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "r2_buckets": [
+    {
+      "binding": "BOARD_SHARES",
+      "bucket_name": "mathboard-mcp-pilot",
+      "remote": false
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "MCP_RATE_LIMITER",
+      "namespace_id": "24018",
+      "simple": {
+        "limit": 120,
+        "period": 60
+      }
+    },
+    {
+      "name": "MCP_ANALYTICS_RATE_LIMITER",
+      "namespace_id": "24019",
+      "simple": {
+        "limit": 120,
+        "period": 60
+      }
+    },
+    {
+      "name": "MCP_ALLOCATION_RATE_LIMITER",
+      "namespace_id": "24021",
+      "simple": {
+        "limit": 20,
+        "period": 60
+      }
+    }
+  ],
+  "observability": {
+    "enabled": false
+  },
+  "send_metrics": false,
+  "previews": {
+    "vars": {
+      "MCP_ENABLED": "true",
+      "MCP_PREVIEW_MODE": "true",
+      "MCP_ANALYTICS_ENABLED": "false",
+      "MCP_SERVER_ANALYTICS_ENABLED": "false"
+    },
+    "r2_buckets": [
+      {
+        "binding": "BOARD_SHARES",
+        "bucket_name": "mathboard-board-shares-preview",
+        "remote": false
+      }
+    ],
+    "ratelimits": [
+      {
+        "name": "MCP_RATE_LIMITER",
+        "namespace_id": "24020",
+        "simple": {
+          "limit": 120,
+          "period": 60
+        }
+      },
+      {
+        "name": "MCP_ALLOCATION_RATE_LIMITER",
+        "namespace_id": "24022",
+        "simple": {
+          "limit": 20,
+          "period": 60
+        }
+      }
+    ],
+    "observability": {
+      "enabled": false
+    },
+    "version_metadata": {
+      "binding": "MCP_VERSION_METADATA"
+    }
+  },
+  "version_metadata": {
+    "binding": "MCP_VERSION_METADATA"
+  }
+}

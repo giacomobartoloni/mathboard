@@ -28,6 +28,7 @@ export async function buildPlotObject(spec, options = {}) {
   if (options.signal?.aborted || (options.expiresAtMs !== undefined && Date.now() >= options.expiresAtMs)) {
     throw Object.assign(new Error('Plot request timed out.'), { code: 'command_timeout' })
   }
+  const fabricStart = performance.now()
   const ink = spec.plotBoardInk || '#333333'
   const background = spec.plotBoardBackground || BOARD_THEMES.light.background
   const color = spec.color && spec.color !== 'auto' ? spec.color : ink,
@@ -101,5 +102,6 @@ export async function buildPlotObject(spec, options = {}) {
     mathboardInkMode: spec.color && spec.color !== 'auto' ? 'fixed' : 'auto'
   })
   object.plotStatus = data.status
+  try { options.onTiming?.('plot_fabric', performance.now() - fabricStart) } catch { /* Best effort. */ }
   return object
 }

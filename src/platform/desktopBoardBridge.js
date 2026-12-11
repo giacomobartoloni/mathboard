@@ -20,6 +20,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { createVisualCaptureAdapter } from '../board/capture/visual-capture.js'
+import { createLocalMcpAnalytics } from '../analytics/mcp.js'
 import { boardCommandMutatesBoard, executeBoardCommand, getBoardCommandDescriptors } from '../board/agent/command-registry.js'
 import { validateBoardId } from '../board/BoardDocumentCommandService.js'
 
@@ -67,12 +68,14 @@ export async function connectDesktopBoardBridge(getBoard, {
   subscribe = listen,
   invokeCommand = invoke,
   captureFactory = createVisualCaptureAdapter,
+  trackEvent = () => {},
 } = {}) {
   const board = getBoard()
   const lifecycle = board?._boardLifecycle
   if (!board?.sessionReady || !lifecycle?.isReady()) throw new Error('Board is not ready for desktop bridge.')
   const capture = captureFactory(getBoard)
   capture.attach()
+  const recordMcpUse = createLocalMcpAnalytics(trackEvent)
   let disposed = false
   let appGeneration = null
   let stateQueue = Promise.resolve()
@@ -145,8 +148,10 @@ export async function connectDesktopBoardBridge(getBoard, {
       }
     }
     if (disposed || signal?.aborted) return
+    let successfulReply = reply.ok === true
     let replyJson = JSON.stringify(reply)
     if (new TextEncoder().encode(replyJson).length > MAX_REPLY_BYTES) {
+      successfulReply = false
       const possibleWrite = boardCommandMutatesBoard(request.method) && reply.ok
       replyJson = JSON.stringify({ requestId: request.requestId, appGeneration,
         rendererGeneration, boardEpoch: request.boardEpoch, boardId: request.boardId,
@@ -155,7 +160,12 @@ export async function connectDesktopBoardBridge(getBoard, {
           ? { code: 'execution_unknown', message: 'Board outcome requires readback.' }
           : { code: 'capture_too_large', message: 'Board result exceeds the limit.' } })
     }
-    try { await invokeCommand('board_bridge_reply', { replyJson }) } catch {
+    try {
+      await invokeCommand('board_bridge_reply', { replyJson })
+      if (successfulReply && !disposed && !signal?.aborted && request.cancellationEpoch !== undefined) {
+        recordMcpUse(request.method)
+      }
+    } catch {
       // Native timeout/revocation may have removed this request already.
     }
   }

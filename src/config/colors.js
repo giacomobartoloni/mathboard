@@ -29,6 +29,39 @@ const STROKE_INK_TYPES = ['path', 'Path', 'rect', 'Rect', 'circle', 'Circle', 'l
 // Objects whose board ink lives on "fill".
 const FILL_INK_TYPES = ['i-text', 'IText', 'text', 'Text', 'textbox', 'Textbox']
 
+/**
+ * Apply the current board theme to AUTO objects without creating paint on an
+ * explicitly unpainted surface. This is separate from applyAutoInk(), which
+ * represents the user's explicit "restore automatic ink" action.
+ */
+export function syncObjectAutoInk(object, config, {
+  formulaRenderer,
+  objectPolicy = boardObjectPolicy,
+} = {}) {
+  if (!object) return
+  if (objectPolicy.isPlot(object)) {
+    object.applyTheme(config)
+    return
+  }
+  if (object.mathboardInkMode !== INK_MODE_AUTO) return
+  if (objectPolicy.isFormula(object)) {
+    formulaRenderer?.syncInk(object, config)
+    return
+  }
+
+  const extended = extendedShapeInkPatch(object, config.defaultInk)
+  if (extended) {
+    object.set(extended)
+  } else if (isInkType(object, STROKE_INK_TYPES)) {
+    const patch = {}
+    if (hasPaint(object.stroke)) patch.stroke = config.defaultInk
+    if (isInkType(object, ['circle', 'Circle']) && hasPaint(object.fill)) patch.fill = config.defaultInk
+    object.set(patch)
+  } else if (isInkType(object, FILL_INK_TYPES) && hasPaint(object.fill)) {
+    object.set('fill', config.defaultInk)
+  }
+}
+
 function isInkType(object, types) {
   if (typeof object.isType === 'function') return object.isType(...types)
   return types.includes(object.type)
@@ -94,7 +127,7 @@ export function paletteColorFromObject(object) {
   if (!object || typeof object !== 'object') return undefined
   if (boardObjectPolicy.isFormula(object)) return undefined
 
-  let raw = null
+  let raw
   if (isExtendedShape(object)) raw = hasPaint(object.stroke) ? object.stroke : object.fill
   else if (isInkType(object, STROKE_INK_TYPES)) raw = object.stroke
   else if (isInkType(object, FILL_INK_TYPES)) raw = object.fill
