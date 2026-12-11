@@ -6,7 +6,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile, readdir } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { join } from 'node:path'
 import { createTestHarness } from 'wrangler'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { handleShareRequest } from '../../worker/index.js'
@@ -33,6 +35,25 @@ async function withWorker(configPath, callback) {
   }
 }
 
+async function withProductionProtocolWorker(config, callback) {
+  // The local Wrangler proxy substitutes a loopback Host. Reuse the existing
+  // test-only authority adapter, without changing production Host validation.
+  const directory = await mkdtemp(fileURLToPath(new URL('../../.mcp-production-test-', import.meta.url)))
+  try {
+    const configPath = pathToFileURL(join(directory, 'wrangler.json'))
+    const localConfig = {
+      ...config,
+      main: '../tests/integration/mcpPilotWorker.js',
+      assets: { ...config.assets, directory: '../dist-mcp' },
+      r2_buckets: config.r2_buckets.map(binding => ({ ...binding, remote: false })),
+    }
+    await writeFile(configPath, JSON.stringify(localConfig))
+    await withWorker(configPath, callback)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
+
 async function deploymentFetch(worker, token, input, init) {
   // All SDK requests are routed to isolated local workerd, not the public Internet.
   const request = new Request(input, init)
@@ -51,6 +72,8 @@ async function deploymentFetch(worker, token, input, init) {
 
 test('the production MCP configuration enables anonymous admission with isolated Previews', async () => {
   const config = JSON.parse(await readFile(candidateConfig, 'utf8'))
+  assert.equal(config.main, 'worker/mcp.js')
+  assert.equal(config.assets.directory, './dist-mcp')
   assert.equal(config.vars.MCP_ENABLED, 'true')
   assert.equal(config.vars.MCP_SERVER_ORIGIN, 'https://mcp.mathboard.app')
   assert.equal(config.vars.MCP_VIEWER_ORIGIN, config.vars.MCP_SERVER_ORIGIN)
@@ -104,6 +127,15 @@ test('the enabled production configuration serves only the intended MCP surface 
     assert.equal((await worker.fetch(origin + '/')).status, 404)
     assert.equal((await worker.fetch(origin + '/api/shares')).status, 404)
     assert.equal((await worker.fetch('https://other.example/mcp/viewer.html')).status, 403)
+  })
+
+  await withProductionProtocolWorker(config, async worker => {
+    const origin = config.vars.MCP_SERVER_ORIGIN
+    const foreign = await worker.fetch(origin + '/mcp', {
+      method: 'POST', headers: { Origin: 'https://other.example' },
+    })
+    assert.equal(foreign.status, 403)
+    assert.equal(foreign.headers.get('Access-Control-Allow-Origin'), null)
     const client = new Client({ name: 'Production configuration test', version: '1.0.0' })
     try {
       await client.connect(new StreamableHTTPClientTransport(new URL(origin + '/mcp'), {
