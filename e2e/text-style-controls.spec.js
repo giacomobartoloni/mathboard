@@ -55,3 +55,23 @@ test('text font and size controls produce history-safe semantic text updates', a
   await page.waitForFunction(() => window.__MATHBOARD_E2E__?.getState()?.boardId);
   await expect.poll(readText).toMatchObject(styled);
 });
+
+for (const width of [320, 375]) {
+  test(`text controls stay accessible above the history toolbar at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 568 });
+    await gotoBoard(page);
+    await page.evaluate(() => window.__MATHBOARD_E2E__.createObjects([{
+      type: 'text', text: 'Hi', left: innerWidth - 70, top: innerHeight - 100,
+      fontFamily: 'Times New Roman', fontSize: 35,
+    }]));
+    await page.keyboard.press('ControlOrMeta+A');
+
+    const family = page.getByRole('combobox', { name: 'Text font family' });
+    const size = page.getByRole('combobox', { name: 'Text font size' });
+    await expect(family).toHaveValue('Times New Roman');
+    await expect(size).toHaveValue('35');
+    // selectOption alone does not detect another toolbar intercepting taps.
+    await family.click({ trial: true });
+    await size.click({ trial: true });
+  });
+}
