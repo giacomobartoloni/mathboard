@@ -22,19 +22,26 @@ import { gotoBoard } from './fixtures.js';
 import { selectShape } from './helpers/board.js';
 import { dragOnCanvas, waitForState } from './helpers/canvas.js';
 
-test('Shift during creation constrains a new Line to horizontal', async ({ page }) => {
-  await gotoBoard(page);
-  await selectShape(page, 'Line');
-  await page.keyboard.down('Shift');
-  try {
-    await dragOnCanvas(page, { x1: 320, y1: 180, x2: 460, y2: 215 });
-  } finally {
-    await page.keyboard.up('Shift');
-  }
-  await waitForState(page, s => s.objects.length === 1);
-  const scene = await page.evaluate(() => window.__MATHBOARD_E2E__.observeBoard());
-  const line = scene.objects[0];
-  expect(line.type).toBe('line');
-  expect(Math.abs(line.y2 - line.y1)).toBeLessThan(0.1);
-});
-
+for (const [tool, x2, y2, expectedX, expectedY] of [
+  ['Line', 460, 215, 460, 180],
+  ['Arrow', 285, 320, 320, 320],
+]) {
+  test(`Shift constrains a new ${tool} while keeping its start fixed`, async ({ page }) => {
+    await gotoBoard(page);
+    await selectShape(page, tool);
+    await page.keyboard.down('Shift');
+    try {
+      await dragOnCanvas(page, { x1: 320, y1: 180, x2, y2 });
+    } finally {
+      await page.keyboard.up('Shift');
+    }
+    await waitForState(page, s => s.objects.length === 1);
+    const scene = await page.evaluate(() => window.__MATHBOARD_E2E__.observeBoard());
+    const shape = scene.objects[0];
+    expect(shape.type).toBe(tool.toLowerCase());
+    expect(shape.x1).toBeCloseTo(320, 0);
+    expect(shape.y1).toBeCloseTo(180, 0);
+    expect(shape.x2).toBeCloseTo(expectedX, 0);
+    expect(shape.y2).toBeCloseTo(expectedY, 0);
+  });
+}
