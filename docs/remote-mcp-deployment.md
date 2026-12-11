@@ -1,6 +1,6 @@
-# Remote MCP deployment candidate
+# Remote MCP deployment
 
-Status: implementation candidate, disabled by default; not deployed. PR [#189](https://github.com/giacomobartoloni/mathboard/pull/189).
+Status: production ingress intentionally enabled in the checked-in configuration. Live deployment and remaining release gates require independent verification. Implementation PR [#189](https://github.com/giacomobartoloni/mathboard/pull/189).
 
 ## Deployment topology
 
@@ -10,20 +10,20 @@ The viewer is returned through `resources/read` at the resource URI advertised b
 
 | Variable/binding | Meaning |
 | --- | --- |
-| `MCP_ENABLED` | Exact string `true` enables remote admission; production defaults to `false`. |
+| `MCP_ENABLED` | Exact string `true` enables remote admission; production is enabled. Set `false` to disable both protocol and viewer ingress. |
 | `MCP_SERVER_ORIGIN` | Exact HTTPS service origin, checked on every request. |
 | `MCP_VIEWER_ORIGIN` | Same HTTPS origin for first-party assets and MCP resource CSP. |
-| `MATHBOARD_APP_ORIGIN` | Explicit, distinct HTTPS editor origin for publication and recovery links. Blank by default; must be paired with the storage binding. |
-| `MCP_AUTH_MODE` | `anonymous` (checked-in production candidate) or `pilot` (private test access). An unset Preview mode defaults to `pilot`; any other value, or missing mode outside Preview, fails closed. |
+| `MATHBOARD_APP_ORIGIN` | Explicit, distinct HTTPS editor origin for publication and recovery links. Production is `https://mathboard.app`; must be paired with the storage binding. |
+| `MCP_AUTH_MODE` | `anonymous` (checked-in production) or `pilot` (private test access). An unset Preview mode defaults to `pilot`; any other value, or missing mode outside Preview, fails closed. |
 | `MCP_PILOT_TOKEN` | Required only in `pilot` mode; 32–128 URL-safe characters. Never include it in vars, URLs, viewer assets, screenshots or logs. |
-| `BOARD_SHARES` | Private pilot bucket; stores working documents in `mcp-boards/` and independently encrypted immutable shares in `boards/`. |
+| `BOARD_SHARES` | Production shares the private `mathboard-board-shares` bucket with the editor; stores working documents in `mcp-boards/` and independently encrypted immutable shares in `boards/`. |
 | `MCP_RATE_LIMITER` | Independent request budget; verify namespace ID uniqueness and tune against measured pilot usage. |
 | `MCP_ALLOCATION_RATE_LIMITER` | Required in anonymous mode. Shared per-location allowance of 20 new-board/share attempts per 60 seconds; namespaces 24021 (candidate), 24022 (Preview). Verify allocation before activation. |
 | `MCP_ANALYTICS_ENABLED` | Exact string `true` enables viewer telemetry on the canonical MCP origin, independently of ingress. Default `false`. |
 | `MCP_SERVER_ANALYTICS_ENABLED` | Independently enables committed remote mutation events; default `false`. Requires explicit server-side privacy review before activation. |
 | `MCP_ANALYTICS_RATE_LIMITER` | Shared per-location analytics budget (120/minute, namespace 24019); verify allocation before activation. |
 
-Disabled requests return 404, incomplete enabled configuration returns 503, wrong host/Origin returns 403, missing or incorrect Bearer token returns 401 only in pilot mode. In anonymous mode, no account credential or Bearer challenge is required; existing board operations still require the appropriate cryptographic capability. Tool metadata advertises `_meta.securitySchemes: [{ type: 'noauth' }]` only in anonymous mode. The endpoint retains the 128 KiB request bound, 512 KiB response bound, 480 KiB working-document limit, conditional R2 writes, and no-store protocol responses. The viewer assets are intentionally public when the pilot is enabled; they contain no board data or secrets.
+Disabled requests return 404, incomplete enabled configuration returns 503, wrong host/Origin returns 403, missing or incorrect Bearer token returns 401 only in pilot mode. In anonymous mode, no account credential or Bearer challenge is required; existing board operations still require the appropriate cryptographic capability. Tool metadata advertises `_meta.securitySchemes: [{ type: 'noauth' }]` only in anonymous mode. The endpoint retains the 128 KiB request bound, 512 KiB response bound, 480 KiB working-document limit, conditional R2 writes, and no-store protocol responses. The viewer assets are intentionally public when ingress is enabled; they contain no board data or secrets.
 
 ## Local verification (no Cloudflare credentials)
 
@@ -38,7 +38,7 @@ node --test tests/integration/productionMcpIsolation.test.js
 npx wrangler deploy --dry-run --config wrangler.mcp.json
 ```
 
-The candidate integration suite runs in local workerd against synthetic R2 with separate private and anonymous fixtures for both candidate and Preview origins. It checks disabled/misconfigured routing, build isolation, mode-specific admission and tool metadata, asset CORS, resource CSP, missing and invalid capabilities, stale versions, cross-board isolation, allocation exhaustion without additional R2 objects, exact-version publication/recovery, and the existing share API reading and decrypting the resulting snapshot from the same bucket. It does not claim public-host browser interoperability or account-level configuration verification. CI contains no deploy step.
+The integration suite runs in local workerd with local R2 bindings, checks the enabled production configuration without publishing boards, and uses separate disabled, private and anonymous synthetic fixtures for candidate and Preview origins. It checks disabled/misconfigured routing, build isolation, mode-specific admission and tool metadata, asset CORS, resource CSP, missing and invalid capabilities, stale versions, cross-board isolation, allocation exhaustion without additional R2 objects, exact-version publication/recovery, and the existing share API reading and decrypting the resulting snapshot from the same bucket. It does not claim public-host browser interoperability or account-level configuration verification. CI contains no deploy step.
 
 ## Cloudflare branch Previews (private by default)
 
@@ -48,14 +48,14 @@ In Cloudflare Workers & Pages, connect the separate `mathboard-mcp` Worker to th
 
 | Setting | Value |
 | --- | --- |
-| Production branch | `main` (do not deploy it until MCP is merged) |
+| Production branch | `main` |
 | Root directory | repository root |
 | Build command | `npm run build:mcp` |
 | Deploy command | `npx wrangler deploy --config wrangler.mcp.json` |
 | Enable Preview Builds | Enabled |
 | Preview command | `npx wrangler preview --config wrangler.mcp.json` |
 
-Before the MCP changes reach main, a production-branch build fails because its package.json has no build:mcp script. Build the feature branch as a Preview, not as production. The editor must also use native Worker Previews on the same branch (not Version URLs with production resources). In Domains & Routes, enable the workers.dev Preview URL for both Workers. The MCP config sets preview_urls=true for future deployment configuration, while workers_dev=false and top-level MCP_ENABLED=false still prevent enabling production ingress. Enabling the Preview URL on the dashboard does not require deploying main. Do not switch an existing Worker from legacy version URLs without reviewing the one-way migration in the Cloudflare dashboard.
+Build feature branches as Previews, not as production. The editor must also use native Worker Previews on the same branch (not Version URLs with production resources). In Domains & Routes, enable the workers.dev Preview URL for both Workers. The MCP config sets `preview_urls: true` for native Preview routing and `workers_dev: false` to disable the production workers.dev endpoint; production ingress is enabled on the custom domain. Enabling the Preview URL on the dashboard does not require deploying main. Do not switch an existing Worker from legacy version URLs without reviewing the one-way migration in the Cloudflare dashboard.
 
 For manual deployment from the feature branch, after authenticating Wrangler and checking account/binding configuration:
 
@@ -94,14 +94,13 @@ This is a non-confidential mode selector stored as a per-Preview secret to persi
 
 References: [Worker Previews](https://developers.cloudflare.com/workers/previews/), [Preview configuration and secrets](https://developers.cloudflare.com/workers/previews/configuration/), [Preview URLs](https://developers.cloudflare.com/workers/previews/custom-domains/), [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/), [Resource isolation](https://developers.cloudflare.com/workers/previews/resources/).
 
-## Operator checklist (not executed by this PR)
+## Production operator checklist (live verification pending)
 
-1. Review the exact-head CI results and dry-run bundle. Confirm that `mathboard.app` is managed by the intended Cloudflare zone/account and that the rate-limit namespace is unallocated.
-2. Create the private `mathboard-mcp-pilot` bucket. Set R2 object lifecycle rules for `mcp-boards/` and `boards/` (initial 90-day policy) and verify physical cleanup/overwrite-age semantics. Logical expiry is independent of physical deletion. No public bucket access or `permanent/` promotion.
-3. Pair an isolated standalone editor deployment with the same bucket: use the existing `worker/index.js` and normal `dist` build with a separate Worker name, preview URL/custom domain, `BOARD_SHARES=mathboard-mcp-pilot` and its own `SHARE_RATE_LIMITER`. Do not modify the main production Worker or its R2 binding. Set `MATHBOARD_APP_ORIGIN` to that editor's real HTTPS origin. A pilot snapshot cannot be opened at `mathboard.app` if its API reads a different bucket.
-4. Only after explicit authorization, deploy the disabled candidate with `npx wrangler deploy --config wrangler.mcp.json`. Wrangler's custom-domain route attaches `mcp.mathboard.app`; Cloudflare manages DNS and TLS. The checked-in configuration does not enable MCP and disables production workers.dev and enables native Preview URL routing. Top-level MCP_ENABLED=false keeps production protocol and viewer paths at 404.
-5. Only after explicit authorization and review of the public gates, set `MCP_ENABLED=true`, `MCP_AUTH_MODE=anonymous` and the paired `MATHBOARD_APP_ORIGIN` in operator-controlled configuration. No pilot token is required. Confirm anonymous discovery and capability enforcement, allocation budgets, no browser MCP CORS, and exact-origin routing before public use. If a separate private pilot is needed, explicitly select pilot mode and provision its private token; do not require it of public users.
-6. Roll back by redeploying the checked-in disabled configuration, or disabling the custom domain in Cloudflare. Do not delete the bucket or published snapshots as a rollback. A future production decision may bind the existing `mathboard-board-shares` bucket and set the editor origin to `https://mathboard.app`; this is intentionally not the pilot default.
+1. Review exact-head CI and the dry-run bundle. Confirm that `mathboard.app` and `mcp.mathboard.app` belong to the intended Cloudflare zone/account; verify limiter namespace uniqueness and actual allocation.
+2. Verify that both production Workers bind the existing private `mathboard-board-shares` bucket. Check the R2 lifecycle rules for `mcp-boards/` and `boards/` (90-day policy), physical cleanup/overwrite-age semantics and preservation of `permanent/`. Logical expiry is independent of physical deletion. Preview bindings must remain separate from production.
+3. The checked-in production configuration intentionally enables anonymous admission (`MCP_ENABLED=true`, `MCP_AUTH_MODE=anonymous`) with paired editor origin `https://mathboard.app`. No pilot token is required. Deploy only the reviewed revision using the authorized Cloudflare workflow. Confirm anonymous discovery, capability enforcement, allocation budgets, no browser MCP CORS, exact-origin routing and editor handoff with synthetic data. A separate private pilot, if needed, must use an isolated bucket, a paired editor and explicit pilot authentication.
+4. Keep both analytics flags off unless separately approved. The public host, privacy, security, distribution and operational gates below are not waived by enabling ingress in source.
+5. Roll back independently by setting `MCP_ENABLED=false` in the MCP production configuration and deploying that configuration, or disabling the MCP custom domain in Cloudflare. Persist the disabled setting in source before automatic builds can re-enable it. Do not redeploy the unchanged enabled configuration as a rollback. Do not disable the editor, delete the shared bucket or remove published snapshots. Verify protocol and viewer paths return 404 when disabled.
 
 ## Public host and release gates
 

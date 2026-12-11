@@ -28,10 +28,27 @@ test('Import button opens native picker and creates an independent local board',
   const plus = panel.getByRole('button', { name: 'New board' })
   const importButton = panel.getByRole('button', { name: 'Import board' })
   const search = panel.getByRole('textbox', { name: 'Find or create a board' })
-  const [plusBox, importBox, searchBox] = await Promise.all([plus.boundingBox(), importButton.boundingBox(), search.boundingBox()])
+  // The sidebar slides in for 220 ms. Wait for its settled position, then
+  // measure all three controls in one browser evaluation (one layout snapshot).
+  await expect(panel).toHaveCSS('transform', 'none')
+  await expect(plus).toBeVisible()
+  await expect(importButton).toBeVisible()
+  await expect(search).toBeVisible()
+  const [plusBox, importBox, searchBox] = await panel.evaluate(element => {
+    return [
+      element.querySelector('button[aria-label="New board"]'),
+      element.querySelector('button[aria-label="Import board"]'),
+      element.querySelector('#board-library-search-input'),
+    ].map(control => {
+      const { x, width } = control.getBoundingClientRect()
+      return { x, width }
+    })
+  })
   expect(importBox.x).toBeGreaterThan(plusBox.x + plusBox.width)
   expect(searchBox.x).toBeGreaterThan(importBox.x + importBox.width)
   expect(searchBox.width).toBeGreaterThan(80)
+  expect(plusBox.x).toBeGreaterThanOrEqual(0)
+  expect(searchBox.x + searchBox.width).toBeLessThanOrEqual(320)
 
   // The native picker must not filter out .mathboard custom extensions.
   await expect(panel.locator('input[type="file"]')).not.toHaveAttribute('accept')
