@@ -41,11 +41,31 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
     >
       <font-awesome-icon :icon="action.icon" />
     </button>
+    <div v-if="isTextSelection" class="text-style-controls">
+      <label>
+        <span>Font</span>
+        <select aria-label="Text font family" :value="textStyle.fontFamily"
+          @change="$emit('text-style', { fontFamily: $event.target.value })">
+          <option v-for="(label, family) in fontFamilies" :key="family" :value="family">{{ label }}</option>
+          <option v-if="!Object.hasOwn(fontFamilies, textStyle.fontFamily)"
+            :value="textStyle.fontFamily">{{ textStyle.fontFamily }}</option>
+        </select>
+      </label>
+      <label>
+        <span>Size</span>
+        <select aria-label="Text font size" :value="textStyle.fontSize"
+          @change="$emit('text-style', { fontSize: Number($event.target.value) })">
+          <option v-for="size in fontSizes" :key="size" :value="size">{{ size }} px</option>
+          <option v-if="!fontSizes.includes(textStyle.fontSize)"
+            :value="textStyle.fontSize">{{ textStyle.fontSize }} px</option>
+        </select>
+      </label>
+    </div>
   </div>
 </template>
 
 <script>
-import { PANEL_ACTION_GAP, PANEL_BUTTON, PANEL_PAD } from '../config/selectionActions'
+import { PANEL_ACTION_GAP, PANEL_BUTTON, PANEL_PAD, TEXT_PANEL_WIDTH } from '../config/selectionActions'
 
 const ACTION_CATALOG = {
   edit: {
@@ -85,9 +105,19 @@ export default {
     selectionType: { type: String, default: null },
     selectionCount: { type: Number, default: 0 },
     actions: { type: Array, default: () => [] },
+    textStyle: { type: Object, default: null },
   },
-  emits: ['action'],
+  emits: ['action', 'text-style'],
   computed: {
+    isTextSelection() {
+      return this.selectionType === 'text' && Boolean(this.textStyle)
+    },
+    fontFamilies() {
+      return { Arial: 'Sans', serif: 'Serif', monospace: 'Mono' }
+    },
+    fontSizes() {
+      return [16, 24, 32, 48, 64, 96]
+    },
     toolbarLabel() {
       if (this.selectionCount > 1) {
         return `Selection actions, ${this.selectionCount} objects`
@@ -101,6 +131,7 @@ export default {
     },
     metricsStyle() {
       return {
+        width: this.isTextSelection ? `${TEXT_PANEL_WIDTH}px` : undefined,
         left: `${this.x}px`,
         top: `${this.y}px`,
         '--selection-action-size': `${PANEL_BUTTON}px`,
@@ -134,6 +165,7 @@ export default {
 }
 
 .selection-actions button {
+  align-self: center;
   appearance: none;
   box-sizing: border-box;
   width: var(--selection-action-size);
@@ -164,5 +196,28 @@ export default {
 .selection-actions button:focus-visible {
   outline: 2px solid var(--text-primary);
   outline-offset: 2px;
+}
+
+.text-style-controls {
+  display: contents;
+}
+.text-style-controls label {
+  display: grid;
+  height: var(--selection-action-size);
+  grid-template-columns: minmax(0, 1fr);
+  line-height: 15px;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--text-primary);
+}
+.text-style-controls select {
+  width: 100%;
+  min-width: 0;
+  height: 27px;
+  font-size: 12px;
+  color: var(--text-primary);
+  background: var(--surface-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
 }
 </style>

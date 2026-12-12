@@ -38,6 +38,7 @@ export const PANEL_MARGIN = 8
 export const PANEL_BUTTON = 44
 export const PANEL_PAD = 4
 export const PANEL_ACTION_GAP = 4
+export const TEXT_PANEL_WIDTH = 96
 
 export const EMPTY_SELECTION = {
   hasSelection: false,
@@ -82,12 +83,13 @@ export function selectionMeta(object) {
   }
 }
 
-export function panelSize(actionCount) {
+export function panelSize(actionCount, textControls = false) {
   const count = Math.max(0, actionCount | 0)
   if (count === 0) return { width: 0, height: 0 }
+  const rows = count + (textControls ? 2 : 0)
   return {
-    width: PANEL_PAD * 2 + PANEL_BUTTON,
-    height: PANEL_PAD * 2 + count * PANEL_BUTTON + (count - 1) * PANEL_ACTION_GAP,
+    width: textControls ? TEXT_PANEL_WIDTH : PANEL_PAD * 2 + PANEL_BUTTON,
+    height: PANEL_PAD * 2 + rows * PANEL_BUTTON + (rows - 1) * PANEL_ACTION_GAP,
   }
 }
 
