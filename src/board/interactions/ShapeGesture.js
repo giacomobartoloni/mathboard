@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
 import { Rect, Circle, Line } from "fabric";
+import { orthogonalEndpoint } from "../geometry/angleConstraints.js";
 import { ArrowObject } from "../objects/ArrowObject.js";
 
 const LEFT_TOP_ORIGIN = { originX: "left", originY: "top" };
@@ -101,7 +102,8 @@ export class ShapeGesture {
         originX: "center", originY: "center",
       });
     } else if (this.shapeType === "arrow" || this.shapeType === "vector-arrow") {
-      this.pending.set({ x2: point.x, y2: point.y });
+      const end = opt.e?.shiftKey ? orthogonalEndpoint(this.origin, point) : point;
+      this.pending.set({ x2: end.x, y2: end.y });
     }
     this.canvas.renderAll();
   }
