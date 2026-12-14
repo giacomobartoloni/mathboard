@@ -1,0 +1,48 @@
+name: Board import layout stress
+
+on:
+  push:
+    branches: [diagnostics/board-import-layout-stress]
+
+permissions:
+  contents: read
+
+jobs:
+  stress:
+    name: Stress (${{ matrix.variant }})
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: baseline
+            ref: 1ffb608c8dbc1965b94f0df709177413386f7c61
+          - variant: fixed
+            ref: 33777ef40ef610766a8fcdc6ba74fb4f63e72f38
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: '.node-version'
+          cache: npm
+      - run: git rev-parse HEAD
+      - run: npm ci
+      - run: npm run build:e2e
+      - run: npm run assert:e2e-hook
+      - name: Repeat native picker layout test 30 times
+        run: CI=1 npx playwright test e2e/board-file-import.spec.js --grep "Import button opens native picker" --repeat-each=30 --workers=2 --retries=0
+      - name: Upload stress test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: board-import-stress-${{ matrix.variant }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
