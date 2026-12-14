@@ -19,7 +19,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import { test, expect } from '@playwright/test'
 import { gotoBoard } from './fixtures.js'
-import { selectShape, clickUndo, clickRedo } from './helpers/board.js'
+import { drawCircleOnCanvas, selectShape, clickUndo, clickRedo } from './helpers/board.js'
 import { dragOnCanvas, getBoardState, waitForState } from './helpers/canvas.js'
 
 /** Max canvas-plane drift after group/ungroup round-trips (px). */
@@ -32,8 +32,7 @@ async function drawRect(page, drag) {
 }
 
 async function drawCircle(page, drag) {
-  await selectShape(page, 'Circle')
-  await dragOnCanvas(page, drag)
+  await drawCircleOnCanvas(page, drag)
   await waitForState(page, (s) => s.objects.filter((o) => o.type === 'Rect' || o.type === 'Circle').length >= 2)
 }
 

@@ -51,6 +51,8 @@ export function invalidPathField(path) {
 
 /** Shared geometry checks at create, document and Stamp boundaries. */
 export function hasValidShapeGeometry(node) {
+  if ((node.type === 'circle' || node.type === 'ellipse')
+    && node.strokeUniform !== undefined && typeof node.strokeUniform !== 'boolean') return false
   if (node.type === 'ellipse') {
     return ['rx', 'ry'].every((key) => Number.isFinite(node[key]) && node[key] >= 0)
   }

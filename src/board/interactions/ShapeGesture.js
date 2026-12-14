@@ -17,7 +17,7 @@ You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-import { Rect, Circle, Line } from "fabric";
+import { Rect, Circle, Ellipse, Line } from "fabric";
 import { snapPointToAngle } from "../geometry/angleConstraints.js";
 import { ArrowObject } from "../objects/ArrowObject.js";
 
@@ -36,6 +36,7 @@ export class ShapeGesture {
     this.pending = null;
     this.origin = null;
     this.shapeType = null;
+    this.constrainAspectRatio = false;
     this._down = (opt) => this.start(opt);
     this._move = (opt) => this.move(opt);
     this._up = () => this.finish(true);
@@ -48,8 +49,8 @@ export class ShapeGesture {
     let shape;
     if (type === "rectangle") {
       shape = new Rect({ left: x, top: y, width: 0, height: 0, ...LEFT_TOP_ORIGIN, ...props });
-    } else if (type === "circle") {
-      shape = new Circle({ left: x, top: y, radius: 0, ...props, originX: "center", originY: "center" });
+    } else if (type === "ellipse") {
+      shape = new Ellipse({ left: x, top: y, rx: 0, ry: 0, ...LEFT_TOP_ORIGIN, ...props });
     } else if (type === "vector-arrow") {
       shape = new ArrowObject([], {
         ...props, fill: props.stroke, x1: x, y1: y, x2: x, y2: y,
@@ -83,6 +84,7 @@ export class ShapeGesture {
     if (!shape) return;
     this.origin = { x: point.x, y: point.y };
     this.shapeType = type;
+    this.constrainAspectRatio = Boolean(opt.e?.shiftKey);
     this.pending = shape;
     this.canvas.add(shape);
     this.canvas.renderAll();
@@ -93,17 +95,16 @@ export class ShapeGesture {
     const point = this._point(opt);
     const width = point.x - this.origin.x;
     const height = point.y - this.origin.y;
-    if (this.shapeType === "rectangle") {
+    if (this.shapeType === "rectangle" || this.shapeType === "ellipse") {
+      this.constrainAspectRatio = Boolean(opt.e?.shiftKey);
+      const side = Math.max(Math.abs(width), Math.abs(height));
+      const w = this.constrainAspectRatio ? side : Math.abs(width);
+      const h = this.constrainAspectRatio ? side : Math.abs(height);
+      const geometry = this.shapeType === "rectangle" ? { width: w, height: h } : { rx: w / 2, ry: h / 2 };
       this.pending.set({
-        width: Math.abs(width), height: Math.abs(height),
-        left: width > 0 ? this.origin.x : point.x,
-        top: height > 0 ? this.origin.y : point.y,
-      });
-    } else if (this.shapeType === "circle") {
-      this.pending.set({
-        radius: Math.sqrt(width * width + height * height) / 2,
-        left: this.origin.x, top: this.origin.y,
-        originX: "center", originY: "center",
+        ...geometry,
+        left: this.origin.x - (width < 0 ? w : 0),
+        top: this.origin.y - (height < 0 ? h : 0),
       });
     } else if (this.shapeType === "arrow" || this.shapeType === "vector-arrow") {
       const end = opt.e?.shiftKey ? snapPointToAngle(this.origin, point) : point;
@@ -118,8 +119,9 @@ export class ShapeGesture {
   }
 
   finish(complete = true) {
-    const shape = this.pending;
-    const type = this.shapeType;
+    let shape = this.pending;
+    let type = this.shapeType;
+    const makeCircle = type === "ellipse" && this.constrainAspectRatio;
     this.pending = null;
     this.origin = null;
     this.shapeType = null;
@@ -128,6 +130,16 @@ export class ShapeGesture {
       this.canvas.remove(shape);
       if (complete) this.onComplete();
       return false;
+    }
+    if (makeCircle) {
+      const { left, top, rx: radius, stroke, strokeWidth, fill, mathboardInkMode } = shape;
+      this.canvas.remove(shape);
+      shape = new Circle({
+        left, top, radius, stroke, strokeWidth, fill, mathboardInkMode,
+        selectable: false, ...LEFT_TOP_ORIGIN,
+      });
+      this.canvas.add(shape);
+      type = "circle";
     }
     shape.setCoords();
     this.onCommitted(shape, type);

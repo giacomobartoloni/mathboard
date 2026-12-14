@@ -131,11 +131,11 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
             <button
               type="button"
               class="submenu-button"
-              :class="{ 'selected-shape': selectedShape === 'circle' }"
-              :aria-pressed="selectedShape === 'circle'"
-              aria-label="Circle"
-              title="Circle (C)"
-              @click="selectShape('circle')"
+              :class="{ 'selected-shape': selectedShape === 'ellipse' }"
+              :aria-pressed="selectedShape === 'ellipse'"
+              aria-label="Ellipse"
+              title="Ellipse (C)"
+              @click="selectShape('ellipse')"
             >
               <font-awesome-icon :icon="['far', 'circle']" />
             </button>
@@ -554,7 +554,7 @@ export default {
   border-radius: 5px;
 }
 
-/* Normalize only the four Shapes targets; keep Stamp kit sizing unchanged. */
+/* Normalize the Shapes targets while preserving Stamp kit sizing. */
 .shapes-submenu:not(.kits-submenu) .submenu-button {
   display: flex;
   align-items: center;

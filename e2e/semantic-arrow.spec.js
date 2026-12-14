@@ -22,14 +22,14 @@ import { gotoBoard } from './fixtures.js';
 import { selectShape, clickUndo, clickRedo } from './helpers/board.js';
 import { canvasBox, clickOnCanvas, dragOnCanvas, getBoardState, waitForState } from './helpers/canvas.js';
 
-test('Shapes popup uses equal-sized buttons for Rectangle, Circle, Line and Arrow', async ({ page }) => {
+test('Shapes popup uses equal-sized buttons for all shape tools', async ({ page }) => {
   await gotoBoard(page);
   await page.getByRole('button', { name: 'Shapes', exact: true }).click();
   const submenu = page.getByRole('group', { name: 'Shape options' });
   await expect(submenu).toBeVisible();
   await expect(submenu.getByRole('button', { name: 'Arrow', exact: true })
     .locator('svg.fa-arrow-right')).toBeVisible();
-  const names = ['Rectangle', 'Circle', 'Line', 'Arrow'];
+  const names = ['Rectangle', 'Ellipse', 'Line', 'Arrow'];
   const boxes = await Promise.all(names.map((name) => submenu.getByRole('button', {
     name, exact: true,
   }).boundingBox()));
