@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
 import { Rect, Circle, Line } from "fabric";
+import { snapPointToAngle } from "../geometry/angleConstraints.js";
 import { ArrowObject } from "../objects/ArrowObject.js";
 
 const LEFT_TOP_ORIGIN = { originX: "left", originY: "top" };
@@ -49,7 +50,11 @@ export class ShapeGesture {
       shape = new Rect({ left: x, top: y, width: 0, height: 0, ...LEFT_TOP_ORIGIN, ...props });
     } else if (type === "circle") {
       shape = new Circle({ left: x, top: y, radius: 0, ...props, originX: "center", originY: "center" });
-    } else if (type === "arrow" || type === "vector-arrow") {
+    } else if (type === "vector-arrow") {
+      shape = new ArrowObject([], {
+        ...props, fill: props.stroke, x1: x, y1: y, x2: x, y2: y,
+      });
+    } else if (type === "arrow") {
       shape = new Line([x, y, x, y], { ...LEFT_TOP_ORIGIN, ...props, strokeWidth: 3 });
     } else {
       return null;
@@ -101,34 +106,28 @@ export class ShapeGesture {
         originX: "center", originY: "center",
       });
     } else if (this.shapeType === "arrow" || this.shapeType === "vector-arrow") {
-      this.pending.set({ x2: point.x, y2: point.y });
+      const end = opt.e?.shiftKey ? snapPointToAngle(this.origin, point) : point;
+      if (this.shapeType === "vector-arrow") {
+        this.pending.setEndpoints({ x1: this.origin.x, y1: this.origin.y, x2: end.x, y2: end.y });
+        this.pending.setPositionByOrigin(this.pending.pathOffset, "center", "center");
+      } else {
+        this.pending.set({ x2: end.x, y2: end.y });
+      }
     }
     this.canvas.renderAll();
   }
 
   finish(complete = true) {
-    let shape = this.pending;
+    const shape = this.pending;
     const type = this.shapeType;
-    const origin = this.origin;
     this.pending = null;
     this.origin = null;
     this.shapeType = null;
     if (!shape) return false;
-    if (type === "vector-arrow") {
-      // The drag preview remains a lightweight Fabric Line. Commit an atomic
-      // semantic Arrow only once, after the final endpoint is known.
-      const { x2, y2, stroke, mathboardInkMode } = shape;
+    if (type === "vector-arrow" && Math.hypot(shape.x2 - shape.x1, shape.y2 - shape.y1) < 0.01) {
       this.canvas.remove(shape);
-      if (Math.hypot(x2 - origin.x, y2 - origin.y) < 0.01) {
-        if (complete) this.onComplete();
-        return false;
-      }
-      shape = new ArrowObject([], {
-        x1: origin.x, y1: origin.y, x2, y2,
-        stroke, fill: stroke, strokeWidth: 2,
-        mathboardInkMode, selectable: false,
-      });
-      this.canvas.add(shape);
+      if (complete) this.onComplete();
+      return false;
     }
     shape.setCoords();
     this.onCommitted(shape, type);

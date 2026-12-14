@@ -20,6 +20,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installFabricDomStub } from './helpers/fabric-dom-stub.js';
+import { arrowGeometryAdapter } from '../src/board/geometry/arrowGeometryAdapter.js';
 import { ShapeGesture } from '../src/board/interactions/ShapeGesture.js';
 
 installFabricDomStub();
@@ -111,7 +112,15 @@ test('tool switch finalizes once without one-shot callback and removes listeners
 test('Arrow is a semantic atomic shape while the legacy Line stays a Line', () => {
   const arrow = setup('vector-arrow');
   arrow.canvas.fire('mouse:down', { x: 50, y: 60 });
+  const [preview] = arrow.canvas.objects;
+  assert.deepEqual(preview.path, [['M', 50, 60]]);
   arrow.canvas.fire('mouse:move', { x: 110, y: 90 });
+  assert.deepEqual(preview.path[3], ['L', 110, 90]);
+  assert.deepEqual(preview.path.at(-1), ['Z']);
+  const start = arrowGeometryAdapter.readHandle(preview, 'start');
+  const end = arrowGeometryAdapter.readHandle(preview, 'end');
+  assert.deepEqual([start.x, start.y, end.x, end.y], [50, 60, 110, 90]);
+  assert.equal(arrow.commands.length, 0);
   arrow.canvas.fire('mouse:up', { x: 110, y: 90 });
   assert.equal(arrow.commands.length, 1);
   assert.equal(arrow.commands[0].kind, 'vector-arrow');
@@ -119,7 +128,8 @@ test('Arrow is a semantic atomic shape while the legacy Line stays a Line', () =
   assert.equal(arrow.commands[0].object.x1, 50);
   assert.equal(arrow.commands[0].object.x2, 110);
   assert.equal(arrow.canvas.objects.length, 1);
-  assert.equal(arrow.canvas.objects[0], arrow.commands[0].object);
+  assert.equal(arrow.canvas.objects[0], preview);
+  assert.equal(arrow.commands[0].object, preview);
   const line = setup('arrow');
   line.canvas.fire('mouse:down', { x: 50, y: 60 });
   line.canvas.fire('mouse:move', { x: 110, y: 90 });
@@ -127,3 +137,15 @@ test('Arrow is a semantic atomic shape while the legacy Line stays a Line', () =
   assert.equal(line.commands[0].object.isType('Line'), true);
 });
 
+
+test('returning an Arrow to its start clears the preview and discards the gesture', () => {
+  const { canvas, commands, completed } = setup('vector-arrow');
+  canvas.fire('mouse:down', { x: 50, y: 60 });
+  canvas.fire('mouse:move', { x: 110, y: 90 });
+  canvas.fire('mouse:move', { x: 50, y: 60 });
+  assert.deepEqual(canvas.objects[0].path, [['M', 50, 60]]);
+  canvas.fire('mouse:up', { x: 50, y: 60 });
+  assert.equal(canvas.objects.length, 0);
+  assert.equal(commands.length, 0);
+  assert.equal(completed.length, 1);
+});
