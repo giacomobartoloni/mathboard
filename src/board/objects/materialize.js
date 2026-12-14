@@ -118,12 +118,13 @@ export async function materializeBoardObject(node, options = {}) {
         ...style,
         ...transform,
         radius: node.radius ?? 0,
+        strokeUniform: node.strokeUniform === true,
       })
       applyInkMetadata(object, node)
       break
     }
     case 'ellipse': {
-      object = new Ellipse({ ...style, ...transform, rx: node.rx, ry: node.ry })
+      object = new Ellipse({ ...style, ...transform, rx: node.rx, ry: node.ry, strokeUniform: node.strokeUniform === true })
       applyInkMetadata(object, node)
       break
     }
