@@ -31,7 +31,14 @@ jobs:
         with:
           node-version-file: '.node-version'
           cache: npm
-      - run: git rev-parse HEAD
+      - name: Verify checked-out commit
+        env:
+          EXPECTED_SHA: ${{ matrix.ref }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          actual="$(git rev-parse HEAD)"
+          echo "Checked out: $actual"
+          test "$actual" = "$EXPECTED_SHA"
       - run: npm ci
       - run: npm run build:e2e
       - run: npm run assert:e2e-hook
