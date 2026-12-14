@@ -33,6 +33,7 @@ function objectType(obj) {
     'Path',
     'Rect',
     'Circle',
+    'Ellipse',
     'Line',
     'IText',
     'Text',

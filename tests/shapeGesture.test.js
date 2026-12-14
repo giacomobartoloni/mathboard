@@ -35,7 +35,7 @@ function canvasStub() {
     remove(object) { const i = objects.indexOf(object); if (i >= 0) objects.splice(i, 1); },
     on(event, callback) { if (!listeners.has(event)) listeners.set(event, new Set()); listeners.get(event).add(callback); },
     off(event, callback) { listeners.get(event)?.delete(callback); },
-    fire(event, point) { for (const callback of [...(listeners.get(event) || [])]) callback({ scenePoint: point }); },
+    fire(event, point, shiftKey = false) { for (const callback of [...(listeners.get(event) || [])]) callback({ scenePoint: point, e: { shiftKey } }); },
     renderAll() {}, requestRenderAll() {},
     getScenePoint(event) { return event; },
   };
@@ -72,10 +72,10 @@ test('rectangle draws in negative direction and commits once', () => {
 });
 
 test('circle radius, arrow endpoint, and zero-size click retain geometry', () => {
-  for (const [type, field, expected] of [['circle','radius',5],['arrow','x2',30],['rectangle','width',0]]) {
+  for (const [type, field, expected] of [['ellipse','radius',5],['arrow','x2',30],['rectangle','width',0]]) {
     const {canvas,commands}=setup(type);
     canvas.fire('mouse:down',{x:20,y:30});
-    if (type!=='rectangle') canvas.fire('mouse:move',{x:30,y:30});
+    if (type!=='rectangle') canvas.fire('mouse:move',{x:30,y:30}, type === 'ellipse');
     canvas.fire('mouse:up',{x:30,y:30});
     assert.equal(commands.length,1,type);
     assert.equal(commands[0].object[field],expected,type);

@@ -19,7 +19,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import { test, expect } from '@playwright/test'
 import { gotoBoard } from './fixtures.js'
-import { selectShape, selectTool } from './helpers/board.js'
+import { drawCircleOnCanvas, selectShape, selectTool } from './helpers/board.js'
 import { clickOnCanvas, dragOnCanvas, getBoardState, safeDrag, waitForState } from './helpers/canvas.js'
 
 async function flushPersistence(page) {
@@ -139,8 +139,7 @@ test('E2E persistence: active selection stores member canvas geometry', async ({
   await gotoBoard(page)
   await selectShape(page, 'Rectangle')
   await dragOnCanvas(page, { x1: 280, y1: 160, x2: 360, y2: 230 })
-  await selectShape(page, 'Circle')
-  await dragOnCanvas(page, { x1: 420, y1: 190, x2: 480, y2: 250 })
+  await drawCircleOnCanvas(page, { x1: 420, y1: 190, x2: 480, y2: 250 })
   await waitForState(page, (s) => s.objects.length === 2)
 
   await selectTool(page, 'Select')

@@ -40,11 +40,11 @@ const scenarios = [
     move: { x1: 350, y1: 180, x2: 400, y2: 215 },
   },
   {
-    label: 'Circle',
+    label: 'Ellipse',
     key: 'c',
-    type: 'Circle',
+    type: 'Ellipse',
     draw: { x1: 350, y1: 225, x2: 440, y2: 290 },
-    move: { x1: 405, y1: 225, x2: 455, y2: 255 },
+    move: { x1: 395, y1: 225, x2: 445, y2: 255 },
   },
   {
     label: 'Line',
@@ -68,6 +68,9 @@ for (const scenario of scenarios) {
 
     let state = await waitForState(page, (s) => s.objects.length === 1)
     expect(state.objects[0].type).toBe(scenario.type)
+    if (scenario.type === 'Ellipse') {
+      expect(state.objects[0]).toMatchObject({ left: 350, top: 225, width: 90, height: 65 })
+    }
     expect(state.history.length).toBe(initial.history.length + 1)
     expect(state.history.tipType).toBe('add')
     const addStep = state.history.step
@@ -173,5 +176,39 @@ test('E2E-P0 shape second shape requires explicit reactivation', async ({ page }
   await expectSelectActive(page)
 
   const state = await waitForState(page, (s) => s.objects.length === 2)
+  expect(state.history.tipType).toBe('add')
+})
+
+test('Ellipse draws between opposite drag corners and returns to Select', async ({ page }) => {
+  await gotoBoard(page)
+  await selectShape(page, 'Ellipse')
+  await dragOnCanvas(page, { x1: 460, y1: 260, x2: 320, y2: 200 })
+  await expectSelectActive(page)
+  const state = await waitForState(page, state => state.objects.length === 1)
+  expect(state.objects[0]).toMatchObject({
+    type: 'Ellipse', left: 320, top: 200, width: 140, height: 60,
+  })
+  expect(state.history.tipType).toBe('add')
+})
+
+test('Shift during a Rectangle drag constrains both sides to the same length', async ({ page }) => {
+  await gotoBoard(page)
+  await selectShape(page, 'Rectangle')
+  const box = await canvasBox(page)
+  await page.mouse.move(box.x + 460, box.y + 250)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 340, box.y + 205)
+  await page.keyboard.down('Shift')
+  try {
+    await page.mouse.move(box.x + 330, box.y + 200)
+    await page.mouse.up()
+  } finally {
+    await page.keyboard.up('Shift')
+  }
+
+  const state = await waitForState(page, state => state.objects.length === 1)
+  expect(state.objects[0]).toMatchObject({
+    type: 'Rect', left: 330, top: 120, width: 130, height: 130,
+  })
   expect(state.history.tipType).toBe('add')
 })

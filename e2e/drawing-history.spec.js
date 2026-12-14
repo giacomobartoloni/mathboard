@@ -19,7 +19,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import { test, expect } from '@playwright/test'
 import { gotoBoard } from './fixtures.js'
-import { selectTool, selectShape, clickUndo, clickRedo } from './helpers/board.js'
+import { drawCircleOnCanvas, selectTool, selectShape, clickUndo, clickRedo } from './helpers/board.js'
 import { dragOnCanvas, getBoardState, safeDrag, waitForState } from './helpers/canvas.js'
 
 test('E2E-P0-002 pencil draw undo redo', async ({ page }) => {
@@ -79,8 +79,7 @@ test('history drops redo after a new shape gesture', async ({ page }) => {
   const initial = await getBoardState(page)
   await selectShape(page, 'Rectangle')
   await dragOnCanvas(page, { x1: 290, y1: 160, x2: 370, y2: 240 })
-  await selectShape(page, 'Circle')
-  await dragOnCanvas(page, { x1: 420, y1: 180, x2: 475, y2: 235 })
+  await drawCircleOnCanvas(page, { x1: 420, y1: 180, x2: 475, y2: 235 })
   const afterTwo = await waitForState(page, (s) => s.history.length === initial.history.length + 2)
   expect(afterTwo.history.step).toBe(afterTwo.history.length - 1)
 

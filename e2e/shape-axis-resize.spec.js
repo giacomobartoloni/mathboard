@@ -19,7 +19,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import { test, expect } from '@playwright/test'
 import { gotoBoard } from './fixtures.js'
-import { selectShape, clickUndo, clickRedo } from './helpers/board.js'
+import { drawCircleOnCanvas, selectShape, clickUndo, clickRedo } from './helpers/board.js'
 import { canvasBox, clickOnCanvas, dragOnCanvas, getBoardState, waitForState } from './helpers/canvas.js'
 
 function measureStrokePixels(page, x, y) {
@@ -42,8 +42,7 @@ function measureStrokePixels(page, x, y) {
 
 test('circle resizes on one axis and survives history, reload, and Stamp', async ({ page, context }) => {
   await gotoBoard(page)
-  await selectShape(page, 'Circle')
-  await dragOnCanvas(page, { x1: 320, y1: 180, x2: 420, y2: 280 })
+  await drawCircleOnCanvas(page, { x1: 320, y1: 180, x2: 420, y2: 280 })
   const before = await getBoardState(page)
   const { mathboardId: id } = before.objects[0]
   const bounds = () => page.evaluate((id) => window.__MATHBOARD_E2E__.measureObject(id), id)

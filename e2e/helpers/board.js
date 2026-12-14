@@ -17,6 +17,8 @@ You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+import { dragOnCanvas } from './canvas.js'
+
 export async function selectTool(page, name) {
   await page.getByRole('button', { name, exact: true }).click()
 }
@@ -26,6 +28,16 @@ export async function selectShape(page, name) {
   await trigger.click()
   await trigger.hover()
   await page.getByRole('button', { name, exact: true }).click()
+}
+
+export async function drawCircleOnCanvas(page, drag) {
+  await selectShape(page, 'Ellipse')
+  await page.keyboard.down('Shift')
+  try {
+    await dragOnCanvas(page, drag)
+  } finally {
+    await page.keyboard.up('Shift')
+  }
 }
 
 export async function clickUndo(page) {
