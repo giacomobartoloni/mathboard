@@ -20,18 +20,22 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 import { test, expect } from '@playwright/test';
 import { gotoBoard } from './fixtures.js';
 import { selectShape } from './helpers/board.js';
-import { dragOnCanvas, waitForState } from './helpers/canvas.js';
+import { canvasBox, waitForState } from './helpers/canvas.js';
 
-for (const [tool, x2, y2, expectedX, expectedY] of [
-  ['Line', 460, 215, 460, 180],
-  ['Arrow', 285, 320, 320, 320],
+for (const [tool, x2, y2, expectedDegrees] of [
+  ['Line', 460, 225, 15],
+  ['Arrow', 400, 80, -45],
 ]) {
-  test(`Shift constrains a new ${tool} while keeping its start fixed`, async ({ page }) => {
+  test(`Shift snaps a new ${tool} to ${expectedDegrees} degrees`, async ({ page }) => {
     await gotoBoard(page);
     await selectShape(page, tool);
+    const box = await canvasBox(page);
+    await page.mouse.move(box.x + 320, box.y + 180);
+    await page.mouse.down();
     await page.keyboard.down('Shift');
     try {
-      await dragOnCanvas(page, { x1: 320, y1: 180, x2, y2 });
+      await page.mouse.move(box.x + x2, box.y + y2, { steps: 12 });
+      await page.mouse.up();
     } finally {
       await page.keyboard.up('Shift');
     }
@@ -41,7 +45,9 @@ for (const [tool, x2, y2, expectedX, expectedY] of [
     expect(shape.type).toBe(tool.toLowerCase());
     expect(shape.x1).toBeCloseTo(320, 0);
     expect(shape.y1).toBeCloseTo(180, 0);
-    expect(shape.x2).toBeCloseTo(expectedX, 0);
-    expect(shape.y2).toBeCloseTo(expectedY, 0);
+    const dx = shape.x2 - shape.x1;
+    const dy = shape.y2 - shape.y1;
+    expect(Math.atan2(dy, dx) * 180 / Math.PI).toBeCloseTo(expectedDegrees, 0);
+    expect(Math.hypot(dx, dy)).toBeCloseTo(Math.hypot(x2 - 320, y2 - 180), 0);
   });
 }
