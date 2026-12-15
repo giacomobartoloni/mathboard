@@ -19,7 +19,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { IText } from "fabric";
 
-const DEFAULT_TEXT_CONFIG = { content: "Text", fontSize: 32, fontFamily: "Arial" };
+export const DEFAULT_TEXT_STYLE = Object.freeze({ fontSize: 32, fontFamily: "Arial" });
+const PLACEHOLDER = "Text";
 const LEFT_TOP_ORIGIN = { originX: "left", originY: "top" };
 
 /**
@@ -28,12 +29,13 @@ const LEFT_TOP_ORIGIN = { originX: "left", originY: "top" };
  */
 export class TextInsertionSession {
   constructor({
-    canvas, getInk, getInkMode, scheduleFocus,
+    canvas, getInk, getInkMode, getTextStyle = () => DEFAULT_TEXT_STYLE, scheduleFocus,
     onStarted = () => {}, onCommitted, onCancelled, onComplete,
   }) {
     this.canvas = canvas;
     this.getInk = getInk;
     this.getInkMode = getInkMode;
+    this.getTextStyle = getTextStyle;
     this.scheduleFocus = scheduleFocus;
     this.onStarted = onStarted;
     this.onCommitted = onCommitted;
@@ -81,11 +83,10 @@ export class TextInsertionSession {
   start(opt) {
     if (!this.active || opt.target || this.pending) return false;
     const point = opt.scenePoint || this.canvas.getScenePoint(opt.e);
-    const text = new IText(DEFAULT_TEXT_CONFIG.content, {
+    const { fontSize, fontFamily } = this.getTextStyle();
+    const text = new IText(PLACEHOLDER, {
       left: point.x, top: point.y, ...LEFT_TOP_ORIGIN,
-      fontSize: DEFAULT_TEXT_CONFIG.fontSize,
-      fill: this.getInk(),
-      fontFamily: DEFAULT_TEXT_CONFIG.fontFamily,
+      fontSize, fontFamily, fill: this.getInk(),
       editable: true, selectable: true, evented: true,
       hasControls: true, hasBorders: true,
       lockMovementX: false, lockMovementY: false,
@@ -109,7 +110,7 @@ export class TextInsertionSession {
       if (this.pending !== text) return;
       this.pending = null;
       this._finalize = null;
-      if (!text.text.trim() || text.text === DEFAULT_TEXT_CONFIG.content) {
+      if (!text.text.trim() || text.text === PLACEHOLDER) {
         this.onCancelled(text);
       } else {
         this.onCommitted(text);

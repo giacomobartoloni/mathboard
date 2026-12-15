@@ -1,0 +1,134 @@
+<!--
+MathBoard
+
+Copyright (C) 2026 Giacomo Bartoloni
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program.  If not, see <http://www.gnu.org/licenses/>.
+-->
+
+<template>
+  <div class="text-style-controls" role="group" aria-label="Text formatting"
+    @keydown.space.stop>
+    <div class="text-style-options" role="group" aria-label="Text font family">
+      <button v-for="(label, family) in fontFamilies" :key="family" type="button"
+        class="font-preview" :style="{ fontFamily: family }"
+        :aria-label="label" :title="label"
+        :aria-pressed="textStyle.fontFamily === family"
+        @click="$emit('text-style', { fontFamily: family })">Aa</button>
+      <span v-if="!Object.hasOwn(fontFamilies, textStyle.fontFamily)"
+        class="text-style-current" :title="textStyle.fontFamily">{{ textStyle.fontFamily }}</span>
+    </div>
+    <div class="text-style-options" role="group" aria-label="Text font size">
+      <button v-for="(size, label) in fontSizes" :key="label" type="button"
+        :aria-label="`${label} (${size} px)`" :title="`${size} px`"
+        :aria-pressed="textStyle.fontSize === size"
+        @click="$emit('text-style', { fontSize: size })">{{ label }}</button>
+      <span v-if="!Object.values(fontSizes).includes(textStyle.fontSize)"
+        class="text-style-current">{{ textStyle.fontSize }} px</span>
+    </div>
+  </div>
+</template>
+
+<script>
+export default {
+  name: "TextStyleControls",
+  props: { textStyle: { type: Object, required: true } },
+  emits: ["text-style"],
+  computed: {
+    fontFamilies() {
+      return { Arial: 'Sans', serif: 'Serif', monospace: 'Mono' }
+    },
+    fontSizes() {
+      return { S: 24, M: 32, L: 48, XL: 64 }
+    },
+  },
+}
+</script>
+
+<style scoped>
+.text-style-controls {
+  position: fixed;
+  z-index: 1101;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(390px, calc(100vw - 24px));
+  gap: 8px;
+  padding: 6px;
+  border-radius: 8px;
+  background: var(--surface-primary);
+  box-shadow: var(--panel-shadow);
+}
+.text-style-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.text-style-options button,
+.text-style-current {
+  min-width: 32px;
+  min-height: 34px;
+  padding: 4px 6px;
+  font-size: 13px;
+}
+.text-style-options button {
+  appearance: none;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.text-style-options button:hover {
+  background: var(--surface-secondary);
+}
+.text-style-options button:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: -2px;
+}
+.text-style-options + .text-style-options {
+  border-inline-start: 1px solid var(--border-color);
+  padding-inline-start: 7px;
+}
+.text-style-options .font-preview {
+  font-size: 17px;
+  line-height: 1;
+}
+.text-style-options [aria-pressed="true"],
+.text-style-current {
+  background: var(--selected-bg);
+  color: var(--selected-text);
+  border-radius: 5px;
+}
+.text-style-current {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  align-content: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .text-style-controls {
+    top: calc(max(12px, env(safe-area-inset-top)) + 58px);
+  }
+}
+</style>

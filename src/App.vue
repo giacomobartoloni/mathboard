@@ -53,7 +53,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
     </div>
 
     <!-- <img alt="Vue logo" src="./assets/logo.png"> -->
-    <div :inert="!boardSessionReady || showFormulaModal || showShareStampModal || showBoardSharePanel || librarySidebarMode === 'overlay' || showPlotModal">
+    <div :inert="boardControlsInert">
       <DrawBoard
         :id="'board'"
         :selectedTool="selectedTool"
@@ -62,6 +62,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
         :sidebar-pinned="librarySidebarMode === 'pinned'"
         :board-theme="boardTheme"
         :selected-color="selectedColor"
+        :new-text-style="newTextStyle"
         :selection-panel-suspended="showPlotModal || showFormulaModal || showShareStampModal || showBoardSharePanel"
         ref="drawBoardRef"
         @request-formula="onRequestFormula"
@@ -72,6 +73,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
         @shape-drawing-completed="onShapeDrawingCompleted"
         @zoom-changed="updateZoomLevel"
         @selection-color="onSelectionColor"
+        @selection-text-style="selectedTextStyle = $event"
         @persistence-status="onPersistenceStatus"
         @active-board-changed="onActiveBoardChanged"
       />
@@ -87,6 +89,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
         @color-selected="onColorSelected"
         @insert-kit="onInsertKit"
       />
+      <TextStyleControls v-if="textStyle && !boardControlsInert" :text-style="textStyle" @text-style="onTextStyle" />
 
     </div>
     <Transition name="library-sidebar" @after-leave="restoreLibrarySidebarFocus">
@@ -162,6 +165,8 @@ import DrawBoard from './components/DrawBoard.vue'
 import MathBoardWordmark from './components/MathBoardWordmark.vue'
 import LibrarySidebar from './components/LibrarySidebar.vue'
 import ToolsPanel from './components/ToolsPanel.vue'
+import TextStyleControls from './components/TextStyleControls.vue'
+import { DEFAULT_TEXT_STYLE } from './board/interactions/TextInsertionSession.js'
 // Deferred until opened: FormulaModal brings the KaTeX preview renderer.
 const FormulaModal = defineAsyncComponent(() => import('./components/FormulaModal.vue'))
 const PlotModal = defineAsyncComponent(() => import('./components/PlotModal.vue'))
@@ -232,6 +237,7 @@ export default {
     MathBoardWordmark,
     LibrarySidebar,
     ToolsPanel,
+    TextStyleControls,
     FormulaModal,
     PlotModal,
     ShareStampModal,
@@ -270,7 +276,17 @@ export default {
       selectedColor.value = value
     }
 
+    const selectedTextStyle = ref(null)
     const selectedTool = ref('select')
+    const newTextStyle = ref({ ...DEFAULT_TEXT_STYLE })
+    const textStyle = computed(() => selectedTool.value === 'font' ? newTextStyle.value : selectedTextStyle.value)
+    const onTextStyle = (patch) => {
+      if (selectedTool.value === 'font') {
+        newTextStyle.value = { ...newTextStyle.value, ...patch }
+      } else {
+        drawBoardRef.value?.onTextStyle(patch)
+      }
+    }
     const spacePan = createTemporaryPanController({
       getTool: () => selectedTool.value,
       setTool: (tool) => { selectedTool.value = tool },
@@ -845,11 +861,20 @@ export default {
       selectedTool.value = 'select'
     }
 
+    const boardControlsInert = computed(() => !boardSessionReady.value || showFormulaModal.value
+      || showShareStampModal.value || showBoardSharePanel.value || librarySidebarMode.value === 'overlay'
+      || showPlotModal.value)
+
     return {
       desktopRuntime,
       boardSessionReady,
+      boardControlsInert,
       selectedTool,
       selectedShape,
+      selectedTextStyle,
+      newTextStyle,
+      textStyle,
+      onTextStyle,
       drawBoardRef,
       fullscreenRootRef,
       showPlotModal, editingPlotSpec, plotBusy, plotError, onOpenPlot, onEditPlot, onSubmitPlot, closePlotModal,

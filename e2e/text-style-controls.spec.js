@@ -36,12 +36,13 @@ test('text font and size controls produce history-safe semantic text updates', a
   // native Fabric text editing, which intentionally hides formatting controls.
   await clickOnCanvas(page, { x: 650, y: 180 });
   await clickOnCanvas(page, { x: 360, y: 595 });
-  const family = page.getByRole('combobox', { name: 'Text font family' });
-  const size = page.getByRole('combobox', { name: 'Text font size' });
-  await expect(family).toBeVisible();
-  await expect(page.getByRole('toolbar', { name: 'Selection actions' })).toBeInViewport({ ratio: 1 });
-  await family.selectOption('serif');
-  await size.selectOption('48');
+  const formatting = page.getByRole('group', { name: 'Text formatting' });
+  await expect(formatting).toBeInViewport({ ratio: 1 });
+  const panel = await formatting.boundingBox();
+  expect(panel.x + panel.width / 2).toBeCloseTo(page.viewportSize().width / 2, 0);
+  expect(panel.y).toBeLessThan(60);
+  await formatting.getByRole('button', { name: 'Serif', exact: true }).click();
+  await formatting.getByRole('button', { name: 'L (48 px)' }).click();
   const readText = () => page.evaluate(() => window.__MATHBOARD_E2E__.observeBoard().objects[0]);
   const styled = { text: 'vector', fontFamily: 'serif', fontSize: 48 };
   await expect.poll(readText).toMatchObject(styled);
@@ -56,9 +57,9 @@ test('text font and size controls produce history-safe semantic text updates', a
   await expect.poll(readText).toMatchObject(styled);
 });
 
-for (const width of [320, 375]) {
-  test(`text controls stay accessible above the history toolbar at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 568 });
+for (const [width, height] of [[320, 568], [375, 667], [900, 400]]) {
+  test(`text controls stay accessible at ${width}×${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
     await gotoBoard(page);
     await page.evaluate(() => window.__MATHBOARD_E2E__.createObjects([{
       type: 'text', text: 'Hi', left: innerWidth - 70, top: innerHeight - 100,
@@ -66,12 +67,66 @@ for (const width of [320, 375]) {
     }]));
     await page.keyboard.press('ControlOrMeta+A');
 
-    const family = page.getByRole('combobox', { name: 'Text font family' });
-    const size = page.getByRole('combobox', { name: 'Text font size' });
-    await expect(family).toHaveValue('Times New Roman');
-    await expect(size).toHaveValue('35');
-    // selectOption alone does not detect another toolbar intercepting taps.
-    await family.click({ trial: true });
-    await size.click({ trial: true });
+    const formatting = page.getByRole('group', { name: 'Text formatting' });
+    await expect(formatting).toBeInViewport({ ratio: 1 });
+    await expect(formatting.getByText('Times New Roman', { exact: true })).toBeVisible();
+    await expect(formatting.getByText('35 px', { exact: true })).toBeVisible();
+    await formatting.getByRole('button', { name: 'Serif', exact: true }).click({ trial: true });
+    await formatting.getByRole('button', { name: 'XL (64 px)' }).click({ trial: true });
   });
 }
+
+test('a failed style update keeps the committed font selected and allows retry', async ({ page }) => {
+  await gotoBoard(page);
+  await page.evaluate(() => window.__MATHBOARD_E2E__.createObjects(
+    [{ type: 'text', text: 'Vector', left: 320, top: 220, fontFamily: 'Arial' }],
+    { select: true },
+  ));
+  const sans = page.getByRole('button', { name: 'Sans', exact: true });
+  const serif = page.getByRole('button', { name: 'Serif', exact: true });
+  await expect(sans).toHaveAttribute('aria-pressed', 'true');
+  const before = (await getBoardState(page)).history;
+  expect(await page.evaluate(() => window.__MATHBOARD_E2E__.failNextDocumentChange())).toBe(true);
+  const failure = page.waitForEvent('console', {
+    predicate: message => message.text().includes('Text formatting failed'),
+  });
+  await serif.click();
+  await failure;
+
+  const storedFont = () => page.evaluate(() => window.__MATHBOARD_E2E__.observeBoard().objects[0].fontFamily);
+  await expect(sans).toHaveAttribute('aria-pressed', 'true');
+  expect(await storedFont()).toBe('Arial');
+  expect((await getBoardState(page)).history).toEqual(before);
+
+  await serif.press('Space');
+  await expect(serif).toHaveAttribute('aria-pressed', 'true');
+  expect(await storedFont()).toBe('serif');
+  expect((await getBoardState(page)).history.length).toBe(before.length + 1);
+});
+
+test('Text tool sets creation defaults independently of selected text', async ({ page }) => {
+  await gotoBoard(page);
+  const formatting = page.getByRole('group', { name: 'Text formatting' });
+  await expect(formatting).toHaveCount(0);
+  await selectTool(page, 'Text');
+  const serif = formatting.getByRole('button', { name: 'Serif', exact: true });
+  const large = formatting.getByRole('button', { name: 'L (48 px)' });
+  const before = (await getBoardState(page)).history;
+  await serif.click();
+  await large.click();
+  expect((await getBoardState(page)).history).toEqual(before);
+
+  await clickOnCanvas(page, { x: 340, y: 240 });
+  await page.locator('textarea').first().fill('Styled before creation');
+  await page.keyboard.press('Escape');
+  const readText = () => page.evaluate(() => window.__MATHBOARD_E2E__.observeBoard().objects[0]);
+  await expect.poll(readText).toMatchObject({ fontFamily: 'serif', fontSize: 48 });
+  await clickOnCanvas(page, { x: 750, y: 175 });
+  await clickOnCanvas(page, { x: 365, y: 270 });
+  await formatting.getByRole('button', { name: 'Mono', exact: true }).click();
+  await expect.poll(readText).toMatchObject({ fontFamily: 'monospace', fontSize: 48 });
+
+  await selectTool(page, 'Text');
+  await expect(serif).toHaveAttribute('aria-pressed', 'true');
+  await expect(large).toHaveAttribute('aria-pressed', 'true');
+});

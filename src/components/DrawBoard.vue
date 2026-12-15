@@ -29,9 +29,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
         :selection-type="selectionPanel.selectionType"
         :selection-count="selectionPanel.selectionCount"
         :actions="selectionPanel.actions"
-        :text-style="selectionPanel.textStyle"
         @action="onSelectionAction"
-        @text-style="onTextStyle"
       />
     </div>
   </div>
@@ -88,7 +86,7 @@ import {
 import { BoardHistory } from "../history/BoardHistory.js";
 import { SelectionMutations } from "../board/interactions/SelectionMutations.js";
 import { ShapeGesture } from "../board/interactions/ShapeGesture.js";
-import { TextInsertionSession } from "../board/interactions/TextInsertionSession.js";
+import { DEFAULT_TEXT_STYLE, TextInsertionSession } from "../board/interactions/TextInsertionSession.js";
 import { PanGesture } from "../board/interactions/PanGesture.js";
 import { createBoardOperationAnalytics } from "../board/analytics/BoardOperationAnalytics.js";
 import {
@@ -162,6 +160,7 @@ export default {
     selectedShape: { type: String, default: "rectangle" },
     boardTheme: { type: String, default: "light" },
     selectedColor: { type: String, default: null },
+    newTextStyle: { type: Object, default: () => DEFAULT_TEXT_STYLE },
     sessionReady: { type: Boolean, default: true },
     sidebarPinned: { type: Boolean, default: false },
     selectionPanelSuspended: { type: Boolean, default: false },
@@ -607,7 +606,7 @@ export default {
           height: client.height,
         },
         viewport: { left: 0, top: 0, width: overlayBounds.width, height: overlayBounds.height },
-        panel: panelSize(meta.actions.length, meta.selectionType === 'text'),
+        panel: panelSize(meta.actions.length),
       });
       if (!position) {
         this._hideSelectionPanel();
@@ -1498,6 +1497,7 @@ export default {
         canvas: this.canvas,
         getInk: () => this.activeInk,
         getInkMode: () => this.inkMode,
+        getTextStyle: () => this.newTextStyle,
         scheduleFocus: async (callback) => { await this.$nextTick(); callback(); },
         onStarted: () => trackEvent(ANALYTICS_EVENTS.TEXT_CREATION_STARTED),
         onCancelled: (text) => {
@@ -1536,6 +1536,7 @@ export default {
       // Canvas constructor options.
       delete obj.boardTheme;
       delete obj.selectedColor;
+      delete obj.newTextStyle;
       delete obj.selectionPanelSuspended;
       delete obj.sidebarPinned;
       Object.keys(obj).forEach((key) => {
@@ -1678,6 +1679,9 @@ export default {
       this._syncGeometryEditing();
       this.refreshSelectionPanel();
     },
+    'selectionPanel.textStyle'(style) {
+      this.$emit('selection-text-style', style);
+    },
     selectionPanelSuspended() {
       this.refreshSelectionPanel();
     },
@@ -1703,12 +1707,6 @@ div#boardcontainer:focus {
   inset: 0;
   z-index: 5;
   pointer-events: none;
-}
-@media (max-width: 600px) {
-  /* ZoomPanel spans the bottom edge here, including its safe-area offset. */
-  .selection-overlay {
-    bottom: calc(56px + max(12px, env(safe-area-inset-bottom)));
-  }
 }
 #boardcontainer canvas {
   width: 100%;
