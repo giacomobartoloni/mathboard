@@ -155,7 +155,7 @@ for (const viewport of [
     const compact = await rail.evaluate((node) => node.classList.contains('tools-compact'))
     for (const [name] of tools) {
       const button = page.getByRole('button', { name, exact: true })
-      const hidden = compact && !['Select', 'Pan', 'Pen'].includes(name)
+      const hidden = compact && !['Select', 'Pan', 'Pen', 'Text'].includes(name)
       if (hidden) await expect(button).toBeHidden()
       else {
         await expect(button).toBeInViewport()

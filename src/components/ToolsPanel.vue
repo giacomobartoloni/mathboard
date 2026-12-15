@@ -58,7 +58,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
       </button>
       <button
         type="button"
-        class="tool-button tool-button--shortcut tool-secondary"
+        class="tool-button tool-button--shortcut"
         :class="{ selected: selected === 'font' }"
         :aria-pressed="selected === 'font'"
         aria-label="Text"
@@ -647,7 +647,7 @@ export default {
   outline-offset: 2px;
 }
 
-/* Constrained layout: keep the rail vertical with Select, Pan and Pen. */
+/* Constrained layout: keep the essential tools in the vertical rail. */
 .left-chrome.tools-compact .tool-secondary,
 .left-chrome.tools-compact .color-panel {
   display: none;
@@ -656,5 +656,10 @@ export default {
 /* Allow the three-tool fallback to move nearer the header on short screens. */
 .left-chrome.tools-compact {
   top: min(100px, max(76px, 15vh));
+}
+@media (max-width: 430px) and (max-height: 740px) {
+  #app:has(.text-style-controls:not(.is-typing)) .left-chrome:not(.tools-compact) {
+    top: 100px;
+  }
 }
 </style>

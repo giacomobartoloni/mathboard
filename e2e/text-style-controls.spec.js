@@ -130,3 +130,66 @@ test('Text tool sets creation defaults independently of selected text', async ({
   await expect(serif).toHaveAttribute('aria-pressed', 'true');
   await expect(large).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('Text creation remains reachable on a compact touch viewport', async ({ browser }) => {
+  const page = await browser.newPage({
+    viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true,
+  });
+  try {
+    await gotoBoard(page);
+    const tools = page.getByRole('toolbar', { name: 'Drawing tools' });
+    await tools.getByRole('button', { name: 'Text', exact: true }).tap();
+    const formatting = page.getByRole('group', { name: 'Text formatting' });
+    await expect(formatting).toBeInViewport({ ratio: 1 });
+    const history = await page.getByRole('toolbar', { name: 'Board view and history' }).boundingBox();
+    const strip = await formatting.boundingBox();
+    expect(strip.y + strip.height).toBeLessThan(history.y);
+    await formatting.getByRole('button', { name: 'Serif', exact: true }).tap();
+
+    const canvas = page.locator('canvas.upper-canvas');
+    await canvas.tap({ position: { x: 120, y: 210 } });
+    const input = page.locator('textarea').first();
+    await expect(input).toBeAttached();
+    await expect(formatting).toBeHidden();
+    await input.fill('Board note');
+    await page.keyboard.press('Escape');
+    await waitForState(page, state => state.objects.some(object => object.text === 'Board note'));
+
+    await canvas.tap({ position: { x: 255, y: 170 } });
+    await canvas.tap({ position: { x: 146, y: 232 } });
+    await expect(formatting).toBeVisible();
+    await expect(formatting.getByRole('button', { name: 'Serif', exact: true }))
+      .toHaveAttribute('aria-pressed', 'true');
+    await tools.getByRole('button', { name: 'Pen', exact: true }).tap();
+    await expect(formatting).toBeHidden();
+  } finally {
+    await page.close();
+  }
+});
+
+for (const [width, height] of [[320, 720], [375, 667]]) {
+  test(`formatting shares the About row at ${width}×${height}`, async ({ browser }) => {
+    const page = await browser.newPage({
+      viewport: { width, height }, isMobile: true, hasTouch: true,
+    });
+    try {
+      await gotoBoard(page);
+      await page.getByRole('button', { name: 'Text', exact: true }).tap();
+      const formatting = page.getByRole('group', { name: 'Text formatting' });
+      await expect(formatting).toBeInViewport({ ratio: 1 });
+      const color = await page.getByRole('img', { name: 'Pen color' }).boundingBox();
+      const strip = await formatting.boundingBox();
+      expect(strip.x).toBeCloseTo(12, 0);
+      expect(color.y + color.height).toBeLessThan(strip.y);
+      const about = page.getByRole('button', { name: 'About', exact: true });
+      const button = await about.boundingBox();
+      expect(strip.x + strip.width).toBeLessThan(button.x);
+      expect(strip.y).toBeLessThan(button.y + button.height);
+      expect(strip.y + strip.height).toBeGreaterThan(button.y);
+      await formatting.getByRole('button', { name: 'XL (64 px)' }).tap({ trial: true });
+      await about.tap({ trial: true });
+    } finally {
+      await page.close();
+    }
+  });
+}

@@ -18,7 +18,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 -->
 
 <template>
-  <div class="text-style-controls" role="group" aria-label="Text formatting"
+  <div class="text-style-controls" :class="{ 'is-typing': isTyping }" role="group" aria-label="Text formatting"
     @keydown.space.stop>
     <div class="text-style-options" role="group" aria-label="Text font family">
       <button v-for="(label, family) in fontFamilies" :key="family" type="button"
@@ -43,7 +43,10 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 <script>
 export default {
   name: "TextStyleControls",
-  props: { textStyle: { type: Object, required: true } },
+  props: {
+    textStyle: { type: Object, required: true },
+    isTyping: { type: Boolean, default: false },
+  },
   emits: ["text-style"],
   computed: {
     fontFamilies() {
@@ -126,9 +129,50 @@ export default {
   white-space: nowrap;
 }
 
-@media (max-width: 760px) {
+@media (pointer: coarse) {
+  .text-style-options button { min-height: 40px; }
+}
+
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1000px) {
   .text-style-controls {
-    top: calc(max(12px, env(safe-area-inset-top)) + 58px);
+    top: auto;
+    /* Reserve the 56px view bar and a gap above its bottom inset. */
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 64px);
+  }
+  .text-style-controls.is-typing {
+    display: none;
+  }
+}
+@media (max-width: 430px) {
+  .text-style-controls {
+    bottom: calc(var(--mobile-support-bottom) + 2px);
+    left: max(12px, env(safe-area-inset-left));
+    right: 72px;
+    transform: none;
+    width: auto;
+    max-width: none;
+    flex-wrap: nowrap;
+    gap: 4px;
+    padding-inline: 4px;
+  }
+  .text-style-options {
+    flex: 3;
+    min-width: 0;
+    gap: 2px;
+  }
+  .text-style-options + .text-style-options {
+    flex: 4;
+    padding-inline-start: 4px;
+  }
+  .text-style-options button {
+    flex: 1;
+    min-width: 0;
+    padding-inline: 2px;
+  }
+  .text-style-current {
+    flex-basis: 100%;
+    min-height: 20px;
+    font-size: 11px;
   }
 }
 </style>

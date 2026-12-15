@@ -1499,7 +1499,10 @@ export default {
         getInkMode: () => this.inkMode,
         getTextStyle: () => this.newTextStyle,
         scheduleFocus: async (callback) => { await this.$nextTick(); callback(); },
-        onStarted: () => trackEvent(ANALYTICS_EVENTS.TEXT_CREATION_STARTED),
+        onStarted: () => {
+          trackEvent(ANALYTICS_EVENTS.TEXT_CREATION_STARTED);
+          this.$emit('text-creation-started');
+        },
         onCancelled: (text) => {
           this._boardHistory.removeRetained(text);
           trackEvent(ANALYTICS_EVENTS.TEXT_CREATION_CANCELLED);

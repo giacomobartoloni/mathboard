@@ -69,6 +69,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
         @edit-formula="onEditFormula"
         @edit-plot="onEditPlot"
         @request-plot="onOpenPlot"
+        @text-creation-started="isCreatingText = true"
         @text-editing-completed="onTextEditingCompleted"
         @shape-drawing-completed="onShapeDrawingCompleted"
         @zoom-changed="updateZoomLevel"
@@ -89,7 +90,8 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
         @color-selected="onColorSelected"
         @insert-kit="onInsertKit"
       />
-      <TextStyleControls v-if="textStyle && !boardControlsInert" :text-style="textStyle" @text-style="onTextStyle" />
+      <TextStyleControls v-if="textStyle && !boardControlsInert" :text-style="textStyle"
+        :is-typing="isCreatingText" @text-style="onTextStyle" />
 
     </div>
     <Transition name="library-sidebar" @after-leave="restoreLibrarySidebarFocus">
@@ -279,6 +281,7 @@ export default {
     const selectedTextStyle = ref(null)
     const selectedTool = ref('select')
     const newTextStyle = ref({ ...DEFAULT_TEXT_STYLE })
+    const isCreatingText = ref(false)
     const textStyle = computed(() => selectedTool.value === 'font' ? newTextStyle.value : selectedTextStyle.value)
     const onTextStyle = (patch) => {
       if (selectedTool.value === 'font') {
@@ -808,6 +811,7 @@ export default {
     }
 
     const onTextEditingCompleted = () => {
+      isCreatingText.value = false
       // Auto-switch to select tool after text editing
       selectedTool.value = 'select'
     }
@@ -873,6 +877,7 @@ export default {
       selectedShape,
       selectedTextStyle,
       newTextStyle,
+      isCreatingText,
       textStyle,
       onTextStyle,
       drawBoardRef,
@@ -962,6 +967,7 @@ body {
   overflow: hidden;
 }
 #app {
+  --mobile-support-bottom: max(80px, calc(env(safe-area-inset-bottom) + 68px));
   font-family: Avenir, Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
