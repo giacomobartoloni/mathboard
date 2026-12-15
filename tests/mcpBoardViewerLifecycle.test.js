@@ -1113,3 +1113,84 @@ test('successful rendering clears the watchdog and cannot be expired later', asy
   assert.equal(viewer.loadingDeadlineTimer, null)
   assert.equal(reads, 0)
 })
+
+function gestureViewer() {
+  const viewer = makeViewer()
+  viewer.hasBoard = true
+  setMeasuredLayout(viewer, { width: 400, height: 300, headerBottom: 0, zoomTop: 300, footerTop: 300 })
+  const classes = new Set()
+  const captured = []
+  const target = {
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: 200, height: 150 }),
+    setPointerCapture: id => captured.push(id),
+    classList: { add: name => classes.add(name), remove: name => classes.delete(name) },
+  }
+  const pointer = (pointerId, x, y, pointerType = 'touch') => ({
+    pointerId, clientX: 10 + x / 2, clientY: 20 + y / 2, button: 0, pointerType, currentTarget: target,
+  })
+  return { viewer, pointer, classes, captured }
+}
+
+test('two touch pointers zoom around their moving midpoint and continue panning after release', () => {
+  const { viewer, pointer, classes, captured } = gestureViewer()
+  viewer.startPan(pointer(1, 100, 100))
+  viewer.startPan(pointer(2, 200, 100))
+  assert.deepEqual(viewer.canvas.viewportTransform, [1, 0, 0, 1, 0, 0])
+  viewer.movePan(pointer(2, 300, 100))
+  assert.deepEqual(viewer.canvas.viewportTransform, [2, 0, 0, 2, -100, -100])
+  viewer.movePan(pointer(2, 200, 100))
+  assert.deepEqual(viewer.canvas.viewportTransform, [1, 0, 0, 1, 0, 0])
+  viewer.movePan(pointer(1, 120, 100))
+  viewer.movePan(pointer(2, 220, 100))
+  assert.ok(Math.abs(viewer.zoom - 1) < 1e-10)
+  assert.ok(Math.abs(viewer.translateX - 20) < 1e-10)
+  viewer.endPan(pointer(1, 120, 100))
+  // Lost capture after pointerup must not terminate the remaining pointer.
+  viewer.endPan(pointer(1, 120, 100))
+  viewer.movePan(pointer(2, 230, 110))
+  assert.ok(Math.abs(viewer.translateX - 30) < 1e-10)
+  assert.ok(Math.abs(viewer.translateY - 10) < 1e-10)
+  assert.equal(classes.has('viewer__viewport--panning'), true)
+  viewer.endPan(pointer(2, 230, 110))
+  assert.equal(classes.size, 0)
+  assert.equal(viewer.activePointers.size, 0)
+  assert.deepEqual(captured, [1, 2])
+})
+
+test('pinch respects the existing zoom limit and ignores unrelated pointers', () => {
+  const { viewer, pointer, captured } = gestureViewer()
+  viewer.startPan(pointer(1, 100, 100))
+  viewer.startPan(pointer(2, 150, 100))
+  viewer.startPan(pointer(3, 200, 100))
+  viewer.movePan(pointer(3, 300, 100))
+  viewer.endPan(pointer(3, 300, 100))
+  assert.deepEqual(viewer.canvas.viewportTransform, [1, 0, 0, 1, 0, 0])
+  viewer.movePan(pointer(2, 400, 100))
+  assert.equal(viewer.zoom, 4)
+  // The actual clamped zoom, not the requested factor, anchors the midpoint.
+  assert.deepEqual(viewer.canvas.viewportTransform, [4, 0, 0, 4, -250, -300])
+  viewer.movePan(pointer(2, 250, 100))
+  assert.equal(viewer.zoom, 2)
+  viewer.endPan(pointer(1, 100, 100))
+  viewer.endPan(pointer(2, 250, 100))
+  assert.deepEqual(captured, [1, 2])
+})
+
+test('mouse panning tracks only its captured pointer and controls still zoom around canvas center', () => {
+  const { viewer, pointer, classes, captured } = gestureViewer()
+  viewer.startPan(pointer(1, 100, 100, 'mouse'))
+  viewer.startPan(pointer(2, 200, 100))
+  viewer.movePan(pointer(2, 250, 100))
+  viewer.endPan(pointer(2, 250, 100))
+  viewer.movePan(pointer(1, 120, 130, 'mouse'))
+  assert.deepEqual(viewer.canvas.viewportTransform, [1, 0, 0, 1, 20, 30])
+  viewer.endPan(pointer(1, 120, 130, 'mouse'))
+  viewer.movePan(pointer(1, 130, 140, 'mouse'))
+  assert.deepEqual(viewer.canvas.viewportTransform, [1, 0, 0, 1, 20, 30])
+  assert.equal(classes.size, 0)
+  assert.deepEqual(captured, [1])
+  viewer.zoomBy(2)
+  assert.deepEqual(viewer.canvas.viewportTransform, [2, 0, 0, 2, -160, -90])
+  viewer.resetZoom()
+  assert.deepEqual(viewer.canvas.viewportTransform, [1, 0, 0, 1, 20, 30])
+})
