@@ -57,14 +57,14 @@ export class FormulaObject extends Group {
    * @param {{ latex: string, left: number, top: number, mathboardInkMode?: string }} meta
    */
   static fromParsedSvg(children, svgOptions = {}, meta = {}) {
+    const { padding, ...objectMeta } = meta
     return new FormulaObject(children, {
       ...svgOptions,
-      left: meta.left,
-      top: meta.top,
+      ...objectMeta,
+      padding,
       originX: 'left',
       originY: 'top',
-      latex: meta.latex,
-      mathboardInkMode: meta.mathboardInkMode ?? INK_MODE_AUTO,
+      mathboardInkMode: objectMeta.mathboardInkMode ?? INK_MODE_AUTO,
     })
   }
 

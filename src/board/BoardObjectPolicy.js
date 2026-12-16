@@ -89,12 +89,14 @@ export class BoardObjectPolicy {
       && !this.isFormula(object)
       && !this.isPlot(object)
       && !this.isArrow(object)
+      && !this.isText(object)
       && isFabricType(object, 'Group', 'group'),
     )
   }
 
   isText(object) {
-    return isFabricType(object, 'IText', 'Text', 'Textbox')
+    return Boolean(object?.objectKind === BOARD_OBJECT_KINDS.TEXT && object?.textDocument)
+      || isFabricType(object, 'IText', 'Text', 'Textbox')
   }
 
   isPath(object) {
@@ -135,12 +137,12 @@ export class BoardObjectPolicy {
       return BOARD_OBJECT_KINDS.SHAPE
     }
 
-    if (this.isBoardGroup(object)) {
-      return BOARD_OBJECT_KINDS.GROUP
-    }
-
     if (this.isText(object)) {
       return BOARD_OBJECT_KINDS.TEXT
+    }
+
+    if (this.isBoardGroup(object)) {
+      return BOARD_OBJECT_KINDS.GROUP
     }
 
     if (this.isPath(object)) {

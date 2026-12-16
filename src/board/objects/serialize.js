@@ -154,6 +154,21 @@ export function readSemanticBoardObject(object, options = {}) {
     return withId({ type: 'arrow', ...pickDefined(object, ['x1', 'y1', 'x2', 'y2', 'headLength', 'headWidth']), ...commonProps(object) })
   }
 
+  if (policy.isText(object) && object.textDocument) {
+    const textProps = {}
+    TEXT_KEYS.forEach((key) => {
+      if (object[key] !== undefined && object[key] !== null) textProps[key] = object[key]
+    })
+    return withId({
+      type: 'text',
+      text: object.text ?? '',
+      textDocument: structuredClone(object.textDocument),
+      ...textProps,
+      ...(Number.isFinite(object.textLayoutWidth) ? { width: object.textLayoutWidth } : {}),
+      ...commonProps(object),
+    })
+  }
+
   if (isType(object, 'Group', 'group')) {
     const children = typeof object.getObjects === 'function' ? object.getObjects() : []
     return withId({

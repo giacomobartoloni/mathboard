@@ -37,7 +37,7 @@ export class MathJaxSvgFormulaRenderer {
     await this.mathJaxRuntime.getEngine()
   }
 
-  async render({ latex, position, ink }) {
+  async render({ latex, position, ink, padding }) {
     // `html` / `inkIsLight` from DrawBoard are intentionally ignored.
     let svg
     try {
@@ -66,6 +66,7 @@ export class MathJaxSvgFormulaRenderer {
       left: position.x,
       top: position.y,
       mathboardInkMode: INK_MODE_AUTO,
+      ...(padding !== undefined ? { padding } : {}),
     })
 
     if (

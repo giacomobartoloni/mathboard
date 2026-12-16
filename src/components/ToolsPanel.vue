@@ -211,6 +211,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
     <div
       class="color-panel"
+      data-text-editor-control
       @mouseenter="showColorPopover = true"
       @mouseleave="showColorPopover = false"
       title="Pen color"

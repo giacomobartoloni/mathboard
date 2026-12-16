@@ -261,6 +261,14 @@ export class BoardController {
         return this._replaceFormula(canvas, object, patch, options)
       }
     }
+    const textContentKeys = ['text', 'textDocument', 'width', 'fill', 'mathboardInkMode',
+      'fontSize', 'fontFamily', 'fontWeight', 'fontStyle', 'textAlign', 'lineHeight', 'charSpacing',
+      'underline', 'linethrough', 'overline']
+    if (this._policy.isText(object)
+      && (object.textDocument || 'textDocument' in patch)
+      && Object.keys(patch).some(key => textContentKeys.includes(key))) {
+      return this._replaceText(canvas, object, patch, options)
+    }
     if (this._policy.isActiveSelection(object.group)) canvas.discardActiveObject()
     const before = snapshotObject(object)
     const transformPatch = { ...patch }
@@ -317,6 +325,55 @@ export class BoardController {
         () => { if (selected) canvas.setActiveObject(existing) },
       ]), { type: 'replace', index, removed: existing, added: next }, () => this._readForResult(next),
       { kind: this._policy.isPlot(existing) ? 'plot_edit' : 'formula_edit' }, lease)
+      committed = true
+      return result
+    } finally {
+      if (!committed && !canvas.getObjects().includes(next)) disposeMaterializedObject(next)
+    }
+  }
+
+  async _replaceText(canvas, existing, patch, options) {
+    const lease = this._lifecycle?.capture()
+    const [next] = await this._materialize([{ ...this._read(existing), ...patch }])
+    let committed = false
+    try {
+      if (this._canvas() !== canvas || (lease && !this._lifecycle.assertCurrent(lease))) {
+        throw new BoardControllerError(C.NOT_READY, 'Board changed while rendering text.')
+      }
+      if (!canvas.getObjects().includes(existing)) {
+        throw new BoardControllerError(C.COMMIT_FAILED, 'Text changed while it was being edited.')
+      }
+      this._assertCanMutate()
+      const current = this._read(existing)
+      const transform = {}
+      for (const key of [...TRANSFORM_KEYS, 'opacity']) {
+        if (key in current) transform[key] = current[key]
+        if (key in patch) transform[key] = patch[key]
+      }
+      next.set(transform)
+      next.setCoords()
+      ensureMathBoardObjectId(next, getMathBoardObjectId(existing))
+      this._prepareCreatedObject(next, { ...current, ...patch })
+      if (snapshotsEqual(current, this._read(next))) return this._readForResult(existing)
+
+      const selected = this._selectionContains(canvas, existing)
+      if (this._policy.isActiveSelection(existing.group)) canvas.discardActiveObject()
+      const index = canvas.getObjects().indexOf(existing)
+      const result = this._commit(canvas, () => {
+        if (selected) canvas.discardActiveObject()
+        canvas.remove(existing)
+        canvas.insertAt(index, next)
+        if (canvas.getObjects().includes(existing) || !canvas.getObjects().includes(next)) {
+          throw new Error('Text replacement failed.')
+        }
+        if (selected || options.select === true) canvas.setActiveObject(next)
+      }, () => this._rollback([
+        () => { if (this._selectionContains(canvas, next)) canvas.discardActiveObject() },
+        () => canvas.remove(next),
+        () => { if (!canvas.getObjects().includes(existing)) canvas.insertAt(index, existing) },
+        () => { if (selected) canvas.setActiveObject(existing) },
+      ]), { type: 'replace', index, removed: existing, added: next }, () => this._readForResult(next),
+      { kind: 'text_edit' }, lease)
       committed = true
       return result
     } finally {

@@ -21,6 +21,7 @@ import { Rect, Circle, Ellipse, Polygon, Line, Path, IText, Textbox, Group } fro
 import { ArrowObject } from './ArrowObject.js'
 import { ensureMathBoardObjectId } from '../ids.js'
 import { STYLE_KEYS, TEXT_KEYS, TRANSFORM_KEYS } from './constants.js'
+import { renderTextObject } from '../text/renderTextObject.js'
 
 function pickDefined(source, keys) {
   const out = {}
@@ -161,9 +162,14 @@ export async function materializeBoardObject(node, options = {}) {
     }
     case 'text': {
       const textProps = pickDefined(node, TEXT_KEYS)
-      const props = { ...style, ...transform, fontFamily: 'Arial', ...textProps }
-      object = node.width === undefined ? new IText(node.text, props)
-        : new Textbox(node.text, { ...props, width: node.width })
+      if (node.textDocument) {
+        object = await renderTextObject(node, { buildFormula })
+        if (!object) throw new Error('Text document has no renderable content.')
+      } else {
+        const props = { ...style, ...transform, fontFamily: 'Arial', ...textProps, editable: false }
+        object = node.width === undefined ? new IText(node.text, props)
+          : new Textbox(node.text, { ...props, width: node.width })
+      }
       applyInkMetadata(object, node)
       break
     }

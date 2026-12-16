@@ -26,7 +26,8 @@ export async function buildFormulaFromSemanticSpec(spec, { render, defaultInk })
     ? [spec.fill, spec.stroke].find(paint => paint && paint !== 'none' && paint !== 'transparent')
     : null
   const formula = await render({ latex: spec.latex,
-    position: { x: spec.left ?? 0, y: spec.top ?? 0 }, ink: fixedInk || defaultInk })
+    position: { x: spec.left ?? 0, y: spec.top ?? 0 }, ink: fixedInk || defaultInk,
+    ...(spec.padding !== undefined ? { padding: spec.padding } : {}) })
   if (!formula) return null
   const next = {}
   for (const key of ['left', 'top', 'scaleX', 'scaleY', 'skewX', 'skewY', 'angle',

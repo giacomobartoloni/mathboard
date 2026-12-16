@@ -21,9 +21,10 @@ import { DEFAULT_PLOT, PLOT_KEYS, validatePlotSpec } from '../../plots/plotSpec.
 import { BOARD_SEMANTIC_TYPES as BOARD_OBJECT_TYPES, TRANSFORM_KEYS, TEXT_KEYS, STYLE_KEYS } from './constants.js'
 import { hasValidShapeGeometry, invalidPathField } from './shapeGeometry.js'
 import { BoardControllerError, BOARD_CONTROLLER_ERROR_CODES as C } from '../BoardControllerError.js'
+import { validateTextDocument } from '../text/document.js'
 
 const TYPE_KEYS = { rect: ['width', 'height', 'rx', 'ry'], circle: ['radius'], ellipse: ['rx', 'ry'], polygon: ['points'], arrow: ['x1', 'y1', 'x2', 'y2', 'headLength', 'headWidth'],
-  line: ['x1', 'y1', 'x2', 'y2'], path: ['path'], text: ['text', 'width', ...TEXT_KEYS],
+  line: ['x1', 'y1', 'x2', 'y2'], path: ['path'], text: ['text', 'textDocument', 'width', ...TEXT_KEYS],
   plot: PLOT_KEYS, formula: ['latex'], group: ['objects'] }
 
 const NUMERIC_TRANSFORMS = TRANSFORM_KEYS.filter((key) => !['flipX', 'flipY', 'originX', 'originY'].includes(key))
@@ -89,6 +90,9 @@ export function validateCreateSpec(spec, ancestors = new Set()) {
   if (!hasValidShapeGeometry(spec)) invalid(C.INVALID_SPEC)
   if (spec.type === 'text' && (typeof spec.text !== 'string'
     || ('width' in spec && (!Number.isFinite(spec.width) || spec.width <= 0)))) invalid(C.INVALID_SPEC)
+  if (spec.type === 'text' && spec.textDocument !== undefined) {
+    try { validateTextDocument(spec.textDocument) } catch { invalid(C.INVALID_SPEC) }
+  }
   if (spec.type === 'formula' && (typeof spec.latex !== 'string' || !spec.latex.trim())) invalid(C.INVALID_SPEC)
   if (spec.type === 'line' && !['x1', 'y1', 'x2', 'y2'].every((key) => Number.isFinite(spec[key]))) invalid(C.INVALID_SPEC)
   if (spec.type === 'path' && invalidPathField(spec.path)) invalid(C.INVALID_SPEC)
@@ -103,7 +107,7 @@ export function validateCreateSpec(spec, ancestors = new Set()) {
 export function validateObjectPatch(patch, kind) {
   if (!isPlainObject(patch)) invalid(C.INVALID_PATCH)
   const allowed = [...TRANSFORM_KEYS,
-    ...(kind === 'text' ? ['text', ...TEXT_KEYS] : []),
+    ...(kind === 'text' ? ['text', 'textDocument', 'width', ...TEXT_KEYS] : []),
     ...(kind === 'plot' ? [...PLOT_KEYS, 'opacity'] : []),
     ...(kind === 'formula' ? ['latex', 'fill', 'stroke', 'opacity', 'mathboardInkMode'] : []),
     ...(kind === 'group' ? ['opacity'] : []),
@@ -111,6 +115,9 @@ export function validateObjectPatch(patch, kind) {
   ]
   if (Object.keys(patch).some((key) => !allowed.includes(key))) invalid(C.INVALID_PATCH)
   validateValues(patch, C.INVALID_PATCH)
+  if (kind === 'text' && patch.textDocument !== undefined) {
+    try { validateTextDocument(patch.textDocument) } catch { invalid(C.INVALID_PATCH) }
+  }
   if (kind === 'plot') {
     try { validatePlotSpec({ ...DEFAULT_PLOT, ...patch }) }
     catch { invalid(C.INVALID_PATCH) }

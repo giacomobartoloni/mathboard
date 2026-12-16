@@ -18,8 +18,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
 import { IText } from "fabric";
+import { DEFAULT_TEXT_STYLE } from '../text/defaults.js'
 
-export const DEFAULT_TEXT_STYLE = Object.freeze({ fontSize: 32, fontFamily: "Arial" });
+export { DEFAULT_TEXT_STYLE }
 const PLACEHOLDER = "Text";
 const LEFT_TOP_ORIGIN = { originX: "left", originY: "top" };
 

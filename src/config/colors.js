@@ -48,6 +48,11 @@ export function syncObjectAutoInk(object, config, {
     formulaRenderer?.syncInk(object, config)
     return
   }
+  if (objectPolicy.isText(object)) {
+    if (typeof object.applyInk === 'function') object.applyInk(config.defaultInk)
+    else if (hasPaint(object.fill)) object.set('fill', config.defaultInk)
+    return
+  }
 
   const extended = extendedShapeInkPatch(object, config.defaultInk)
   if (extended) {
@@ -130,6 +135,7 @@ export function paletteColorFromObject(object) {
   let raw
   if (isExtendedShape(object)) raw = hasPaint(object.stroke) ? object.stroke : object.fill
   else if (isInkType(object, STROKE_INK_TYPES)) raw = object.stroke
+  else if (boardObjectPolicy.isText(object)) raw = object.fill
   else if (isInkType(object, FILL_INK_TYPES)) raw = object.fill
   else return undefined
 
@@ -166,6 +172,9 @@ function inkPatchForType(object, color, inkMode) {
   const normalized = normalizeHexColor(color)
   if (!object || typeof object !== 'object' || !normalized) return null
   if (boardObjectPolicy.isFormula(object)) return null
+  if (boardObjectPolicy.isText(object)) {
+    return { fill: normalized, mathboardInkMode: inkMode }
+  }
   const extended = extendedShapeInkPatch(object, normalized)
   if (extended) return { ...extended, mathboardInkMode: inkMode }
   if (isInkType(object, STROKE_INK_TYPES)) {
