@@ -209,10 +209,13 @@ export default {
         visible: false,
         session: 0,
         content: null,
+        initialContent: null,
         style: null,
+        initialStyle: null,
         position: null,
         width: RICH_TEXT_DEFAULT_WIDTH,
         inkMode: INK_MODE_AUTO,
+        initialInkMode: INK_MODE_AUTO,
         initialMarks: null,
         formatState: { bold: false, italic: false, underline: false },
         creating: false,
@@ -874,6 +877,7 @@ export default {
       let document = emptyEditorDocument();
       let style = {
         ...DEFAULT_TEXT_STYLE,
+        ...(creating ? this.newTextStyle : {}),
         fontWeight: 400,
         fontStyle: 'normal',
         underline: false,
@@ -930,10 +934,13 @@ export default {
         visible: true,
         session: this.textEditor.session + 1,
         content: document,
+        initialContent: structuredClone(document),
         style,
+        initialStyle: { ...style },
         position,
         width,
         inkMode,
+        initialInkMode: inkMode,
         initialMarks,
         formatState: { ...initialMarks },
         creating,
@@ -985,8 +992,9 @@ export default {
 
       let textDocument;
       let text;
+      let currentEditorDocument;
       try {
-        const currentEditorDocument = editorDocument
+        currentEditorDocument = editorDocument
           || this.$refs.richTextEditor?.getJSON()
           || emptyEditorDocument();
         this.textEditor.content = currentEditorDocument;
@@ -998,6 +1006,21 @@ export default {
         console.error('Text content is invalid.', error);
         await reopen();
         return false;
+      }
+
+      const contentUnchanged = JSON.stringify(currentEditorDocument)
+        === JSON.stringify(this.textEditor.initialContent);
+      const styleUnchanged = JSON.stringify(style) === JSON.stringify(this.textEditor.initialStyle);
+      const inkUnchanged = inkMode === this.textEditor.initialInkMode;
+      if (!creating && target && contentUnchanged && styleUnchanged && inkUnchanged) {
+        this.textEditor.visible = false;
+        this.textEditor.busy = false;
+        this._textEditorTarget = null;
+        this._textEditorAnchor = null;
+        this._emitTextEditorState();
+        this.refreshSelectionPanel();
+        this.$emit('text-editing-completed', { created: false });
+        return true;
       }
 
       this.textEditor.visible = false;

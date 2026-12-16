@@ -21,6 +21,7 @@ import { test, expect } from '@playwright/test'
 import { gotoBoard } from './fixtures.js'
 import { selectTool, clickUndo, clickRedo } from './helpers/board.js'
 import { clickOnCanvas, getBoardState, waitForState } from './helpers/canvas.js'
+import { getTextEditor } from './helpers/text.js'
 import {
   CURSOR,
   SELECTION,
@@ -31,11 +32,11 @@ import {
 async function createText(page, value) {
   await selectTool(page, 'Text')
   await clickOnCanvas(page, { x: 320, y: 220 })
-  const textarea = page.locator('textarea').first()
-  await expect(textarea).toBeAttached()
-  await textarea.fill(value)
+  const editor = getTextEditor(page)
+  await expect(editor).toBeAttached()
+  await editor.fill(value)
   await page.keyboard.press('Escape')
-  return waitForState(page, (s) => s.objects.some((o) => o.type === 'IText' && o.text === value))
+  return waitForState(page, (s) => s.objects.some((o) => o.objectKind === 'text' && o.text === value))
 }
 
 async function dblclickFormula(page, formula) {
@@ -70,7 +71,7 @@ test('E2E-P0-004 text create and edit survive history', async ({ page }) => {
   let state = await createText(page, 'equazione')
   expect(state.history.tipType).toBe('add')
   expect(state.history.length).toBe(beforeCreate.history.length + 1)
-  expect(state.objects.filter((o) => o.type === 'IText')).toHaveLength(1)
+  expect(state.objects.filter((o) => o.objectKind === 'text')).toHaveLength(1)
 
   await clickUndo(page)
   state = await waitForState(page, (s) => s.objects.length === 0)
@@ -84,13 +85,13 @@ test('E2E-P0-004 text create and edit survive history', async ({ page }) => {
   await selectTool(page, 'Select')
   await clickOnCanvas(page, { x: 320, y: 220 })
   await clickOnCanvas(page, { x: 320, y: 220, clickCount: 2 })
-  const textarea = page.locator('textarea').first()
-  await expect(textarea).toBeAttached()
-  await textarea.fill('equazione 2')
+  const editor = getTextEditor(page)
+  await expect(editor).toBeAttached()
+  await editor.fill('equazione 2')
   await page.keyboard.press('Escape')
 
-  state = await waitForState(page, (s) => s.history.tipType === 'modify' && s.objects.some((o) => o.text === 'equazione 2'))
-  expect(state.history.tipType).toBe('modify')
+  state = await waitForState(page, (s) => s.history.tipType === 'replace' && s.objects.some((o) => o.text === 'equazione 2'))
+  expect(state.history.tipType).toBe('replace')
   expect(state.history.length).toBe(beforeEdit + 1)
 
   await clickUndo(page)

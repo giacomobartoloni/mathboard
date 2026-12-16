@@ -21,19 +21,19 @@ import { test, expect } from '@playwright/test';
 import { gotoBoard } from './fixtures.js';
 import { selectTool, clickUndo, clickRedo } from './helpers/board.js';
 import { clickOnCanvas, getBoardState, waitForState } from './helpers/canvas.js';
+import { getTextEditor } from './helpers/text.js';
 
 test('text font and size controls produce history-safe semantic text updates', async ({ page }) => {
   await gotoBoard(page);
   await selectTool(page, 'Text');
   await clickOnCanvas(page, { x: 340, y: 575 });
-  const input = page.locator('textarea').first();
-  await expect(input).toBeAttached();
-  await input.fill('vector');
+  const editor = getTextEditor(page);
+  await expect(editor).toBeAttached();
+  await editor.fill('vector');
   await page.keyboard.press('Escape');
   await waitForState(page, s => s.objects.some(o => o.text === 'vector'));
   await selectTool(page, 'Select');
-  // The newly committed IText can remain selected; clicking it again opens
-  // native Fabric text editing, which intentionally hides formatting controls.
+  // Clear the created text's selection before selecting it for contextual formatting.
   await clickOnCanvas(page, { x: 650, y: 180 });
   await clickOnCanvas(page, { x: 360, y: 595 });
   const formatting = page.getByRole('group', { name: 'Text formatting' });
@@ -46,7 +46,7 @@ test('text font and size controls produce history-safe semantic text updates', a
   const readText = () => page.evaluate(() => window.__MATHBOARD_E2E__.observeBoard().objects[0]);
   const styled = { text: 'vector', fontFamily: 'serif', fontSize: 48 };
   await expect.poll(readText).toMatchObject(styled);
-  expect((await getBoardState(page)).history.tipType).toBe('modify');
+  expect((await getBoardState(page)).history.tipType).toBe('replace');
   await clickUndo(page);
   await expect.poll(readText).toMatchObject({ ...styled, fontSize: 32 });
   await clickRedo(page);
@@ -117,7 +117,7 @@ test('Text tool sets creation defaults independently of selected text', async ({
   expect((await getBoardState(page)).history).toEqual(before);
 
   await clickOnCanvas(page, { x: 340, y: 240 });
-  await page.locator('textarea').first().fill('Styled before creation');
+  await getTextEditor(page).fill('Styled before creation');
   await page.keyboard.press('Escape');
   const readText = () => page.evaluate(() => window.__MATHBOARD_E2E__.observeBoard().objects[0]);
   await expect.poll(readText).toMatchObject({ fontFamily: 'serif', fontSize: 48 });
@@ -148,10 +148,10 @@ test('Text creation remains reachable on a compact touch viewport', async ({ bro
 
     const canvas = page.locator('canvas.upper-canvas');
     await canvas.tap({ position: { x: 120, y: 210 } });
-    const input = page.locator('textarea').first();
-    await expect(input).toBeAttached();
-    await expect(formatting).toBeHidden();
-    await input.fill('Board note');
+    const editor = getTextEditor(page);
+    await expect(editor).toBeAttached();
+    await expect(formatting).toBeVisible();
+    await editor.fill('Board note');
     await page.keyboard.press('Escape');
     await waitForState(page, state => state.objects.some(object => object.text === 'Board note'));
 

@@ -19,6 +19,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import { test, expect } from '@playwright/test'
 import { gotoBoard } from './fixtures.js'
+import { getTextEditor } from './helpers/text.js'
 import { drawCircleOnCanvas, selectShape, selectTool } from './helpers/board.js'
 import { clickOnCanvas, dragOnCanvas, getBoardState, safeDrag, waitForState } from './helpers/canvas.js'
 
@@ -36,11 +37,11 @@ async function reloadBoard(page) {
 async function createText(page, value) {
   await selectTool(page, 'Text')
   await clickOnCanvas(page, { x: 320, y: 220 })
-  const textarea = page.locator('textarea').first()
-  await expect(textarea).toBeAttached()
-  await textarea.fill(value)
+  const editor = getTextEditor(page)
+  await expect(editor).toBeAttached()
+  await editor.fill(value)
   await page.keyboard.press('Escape')
-  return waitForState(page, (s) => s.objects.some((o) => o.type === 'IText' && o.text === value))
+  return waitForState(page, (s) => s.objects.some((o) => o.objectKind === 'text' && o.text === value))
 }
 
 test('E2E persistence: formula keeps identity and latex across reload', async ({ page }) => {
@@ -179,7 +180,7 @@ test('E2E persistence: active selection stores member canvas geometry', async ({
 test('E2E persistence: flush defers while text editing is active', async ({ page }) => {
   await gotoBoard(page)
   let state = await createText(page, 'before')
-  const text = state.objects.find((object) => object.type === 'IText' && object.text === 'before')
+  const text = state.objects.find((object) => object.objectKind === 'text' && object.text === 'before')
   await flushPersistence(page)
 
   await selectShape(page, 'Rectangle')
@@ -191,13 +192,14 @@ test('E2E persistence: flush defers while text editing is active', async ({ page
     y: Math.round(text.top + text.height / 2),
     clickCount: 2,
   })
-  await expect(page.locator('textarea').first()).toBeAttached()
+  const editor = getTextEditor(page)
+  await expect(editor).toBeAttached()
 
   await flushPersistence(page)
   state = await getBoardState(page)
   expect(state.persistence.state).toBe('dirty')
 
-  await page.locator('textarea').first().fill('after')
+  await editor.fill('after')
   await page.keyboard.press('Escape')
   await flushPersistence(page)
   await waitForState(page, (s) => s.persistence?.state === 'clean')

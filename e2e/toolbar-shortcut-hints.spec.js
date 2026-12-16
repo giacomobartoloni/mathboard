@@ -20,6 +20,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 import { test, expect } from '@playwright/test'
 import { gotoBoard } from './fixtures.js'
 import { clickOnCanvas, getBoardState } from './helpers/canvas.js'
+import { getTextEditor } from './helpers/text.js'
 
 const tools = [
   ['Select', 'V'], ['Pan', 'H'], ['Pen', 'P'],
@@ -258,7 +259,7 @@ test(`coarse pointer preserves incumbent touch targets with ${lineHeight} line h
 })
 }
 
-test('advertised shortcuts do not steal formula or Fabric text input', async ({ page }) => {
+test('advertised shortcuts do not steal formula or rich text input', async ({ page }) => {
   await gotoBoard(page)
   await page.getByRole('button', { name: 'Formula', exact: true }).click()
   await clickOnCanvas(page, { x: 340, y: 240 })
@@ -269,9 +270,9 @@ test('advertised shortcuts do not steal formula or Fabric text input', async ({ 
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Text', exact: true }).click()
   await clickOnCanvas(page, { x: 340, y: 240 })
-  const text = page.locator('textarea').first()
+  const text = getTextEditor(page)
   await text.fill('')
   await text.pressSequentially('vhptfs')
-  await expect(text).toHaveValue('vhptfs')
+  await expect(text).toHaveText('vhptfs')
   await expect(page.getByRole('button', { name: 'Text', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })

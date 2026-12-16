@@ -95,6 +95,11 @@ function assertOptionalString(node, key, path) {
   }
 }
 
+function assertOptionalFontWeight(node, path) {
+  if (node.fontWeight === undefined || node.fontWeight === null || typeof node.fontWeight === 'string') return
+  assertFiniteNumber(node.fontWeight, `${path}.fontWeight`)
+}
+
 function assertOptionalBoolean(node, key, path) {
   if (node[key] === undefined || node[key] === null) return
   if (typeof node[key] !== 'boolean') {
@@ -237,7 +242,7 @@ function validateNode(node, path, depth, seenIds, counters) {
       assertOptionalFiniteNumber(node, 'width', path)
       assertOptionalFiniteNumber(node, 'fontSize', path)
       assertOptionalString(node, 'fontFamily', path)
-      assertOptionalString(node, 'fontWeight', path)
+      assertOptionalFontWeight(node, path)
       assertOptionalString(node, 'fontStyle', path)
       assertOptionalString(node, 'textAlign', path)
       assertOptionalFiniteNumber(node, 'lineHeight', path)

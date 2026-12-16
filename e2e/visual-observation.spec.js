@@ -22,14 +22,16 @@ import { gotoBoard } from './fixtures.js'
 import { drawCircleOnCanvas, selectTool, selectShape } from './helpers/board.js'
 import { clickOnCanvas, dragOnCanvas, getBoardState, waitForState } from './helpers/canvas.js'
 import { captureBoardView } from './helpers/visual-observation.js'
+import { getTextEditor } from './helpers/text.js'
 
 const latex = String.raw`A=\pi r^2=\pi\cdot 3^2=9\pi`
 
 async function addText(page, text, x, y) {
   await selectTool(page, 'Text')
   await clickOnCanvas(page, { x, y })
-  await expect(page.locator('textarea').first()).toBeAttached()
-  await page.locator('textarea').first().fill(text)
+  const editor = getTextEditor(page)
+  await expect(editor).toBeAttached()
+  await editor.fill(text)
   await page.keyboard.press('Escape')
   await waitForState(page, (state) => state.objects.some((object) => object.text === text))
 }
@@ -90,7 +92,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 1024, height: 768
       const ready = (state) => state.objects.length === 6
         && state.objects.every((object) => [object.left, object.top, object.width, object.height].every(Number.isFinite)
           && object.width > 0 && object.height > 0)
-        && state.objects.filter((object) => object.type === 'IText').length === 3
+        && state.objects.filter((object) => object.objectKind === 'text').length === 3
         && state.objects.some((object) => object.type === 'Rect')
         && state.objects.some((object) => object.type === 'Circle')
         && state.objects.some((object) => object.latex === latex && object.isVectorFormula

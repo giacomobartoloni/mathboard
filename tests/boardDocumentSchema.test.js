@@ -85,3 +85,32 @@ test('unknown type rejected', () => {
       && error.code === BOARD_DOCUMENT_ERROR_CODES.UNKNOWN_TYPE,
   )
 })
+
+test('text documents accept numeric and named font weights', () => {
+  const document = {
+    ...createEmptyBoardDocument(),
+    objects: [
+      {
+        id: 'mbobj_numeric_text',
+        type: 'text',
+        text: 'Regular',
+        textDocument: {
+          version: 1,
+          document: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Regular' }] }] },
+        },
+        fontWeight: 400,
+      },
+      { id: 'mbobj_named_text', type: 'text', text: 'Bold', fontWeight: 'bold' },
+    ],
+  }
+  assert.equal(validateBoardDocument(document), document)
+  assert.throws(
+    () => validateBoardDocument({
+      ...createEmptyBoardDocument(),
+      objects: [{ id: 'mbobj_bad_text', type: 'text', text: 'Invalid', fontWeight: false }],
+    }),
+    (error) => error instanceof BoardDocumentError
+      && error.code === BOARD_DOCUMENT_ERROR_CODES.INVALID
+      && error.message.includes('objects[0].fontWeight'),
+  )
+})
