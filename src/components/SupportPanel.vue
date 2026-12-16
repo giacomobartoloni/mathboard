@@ -250,7 +250,7 @@ export default {
 
 @media (max-width: 600px) {
   .support-panel {
-    bottom: max(80px, calc(env(safe-area-inset-bottom) + 68px));
+    bottom: var(--mobile-support-bottom);
   }
 }
 

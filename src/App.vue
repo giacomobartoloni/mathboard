@@ -53,7 +53,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
     </div>
 
     <!-- <img alt="Vue logo" src="./assets/logo.png"> -->
-    <div :inert="!boardSessionReady || showFormulaModal || showShareStampModal || showBoardSharePanel || librarySidebarMode === 'overlay' || showPlotModal">
+    <div :inert="boardControlsInert">
       <DrawBoard
         :id="'board'"
         :selectedTool="selectedTool"
@@ -62,16 +62,19 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
         :sidebar-pinned="librarySidebarMode === 'pinned'"
         :board-theme="boardTheme"
         :selected-color="selectedColor"
+        :new-text-style="newTextStyle"
         :selection-panel-suspended="showPlotModal || showFormulaModal || showShareStampModal || showBoardSharePanel"
         ref="drawBoardRef"
         @request-formula="onRequestFormula"
         @edit-formula="onEditFormula"
         @edit-plot="onEditPlot"
         @request-plot="onOpenPlot"
+        @text-creation-started="isCreatingText = true"
         @text-editing-completed="onTextEditingCompleted"
         @shape-drawing-completed="onShapeDrawingCompleted"
         @zoom-changed="updateZoomLevel"
         @selection-color="onSelectionColor"
+        @selection-text-style="selectedTextStyle = $event"
         @persistence-status="onPersistenceStatus"
         @active-board-changed="onActiveBoardChanged"
       />
@@ -87,6 +90,8 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
         @color-selected="onColorSelected"
         @insert-kit="onInsertKit"
       />
+      <TextStyleControls v-if="textStyle && !boardControlsInert" :text-style="textStyle"
+        :is-typing="isCreatingText" @text-style="onTextStyle" />
 
     </div>
     <Transition name="library-sidebar" @after-leave="restoreLibrarySidebarFocus">
@@ -162,6 +167,8 @@ import DrawBoard from './components/DrawBoard.vue'
 import MathBoardWordmark from './components/MathBoardWordmark.vue'
 import LibrarySidebar from './components/LibrarySidebar.vue'
 import ToolsPanel from './components/ToolsPanel.vue'
+import TextStyleControls from './components/TextStyleControls.vue'
+import { DEFAULT_TEXT_STYLE } from './board/interactions/TextInsertionSession.js'
 // Deferred until opened: FormulaModal brings the KaTeX preview renderer.
 const FormulaModal = defineAsyncComponent(() => import('./components/FormulaModal.vue'))
 const PlotModal = defineAsyncComponent(() => import('./components/PlotModal.vue'))
@@ -232,6 +239,7 @@ export default {
     MathBoardWordmark,
     LibrarySidebar,
     ToolsPanel,
+    TextStyleControls,
     FormulaModal,
     PlotModal,
     ShareStampModal,
@@ -270,7 +278,18 @@ export default {
       selectedColor.value = value
     }
 
+    const selectedTextStyle = ref(null)
     const selectedTool = ref('select')
+    const newTextStyle = ref({ ...DEFAULT_TEXT_STYLE })
+    const isCreatingText = ref(false)
+    const textStyle = computed(() => selectedTool.value === 'font' ? newTextStyle.value : selectedTextStyle.value)
+    const onTextStyle = (patch) => {
+      if (selectedTool.value === 'font') {
+        newTextStyle.value = { ...newTextStyle.value, ...patch }
+      } else {
+        drawBoardRef.value?.onTextStyle(patch)
+      }
+    }
     const spacePan = createTemporaryPanController({
       getTool: () => selectedTool.value,
       setTool: (tool) => { selectedTool.value = tool },
@@ -792,6 +811,7 @@ export default {
     }
 
     const onTextEditingCompleted = () => {
+      isCreatingText.value = false
       // Auto-switch to select tool after text editing
       selectedTool.value = 'select'
     }
@@ -845,11 +865,21 @@ export default {
       selectedTool.value = 'select'
     }
 
+    const boardControlsInert = computed(() => !boardSessionReady.value || showFormulaModal.value
+      || showShareStampModal.value || showBoardSharePanel.value || librarySidebarMode.value === 'overlay'
+      || showPlotModal.value)
+
     return {
       desktopRuntime,
       boardSessionReady,
+      boardControlsInert,
       selectedTool,
       selectedShape,
+      selectedTextStyle,
+      newTextStyle,
+      isCreatingText,
+      textStyle,
+      onTextStyle,
       drawBoardRef,
       fullscreenRootRef,
       showPlotModal, editingPlotSpec, plotBusy, plotError, onOpenPlot, onEditPlot, onSubmitPlot, closePlotModal,
@@ -937,6 +967,7 @@ body {
   overflow: hidden;
 }
 #app {
+  --mobile-support-bottom: max(80px, calc(env(safe-area-inset-bottom) + 68px));
   font-family: Avenir, Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;

@@ -86,7 +86,7 @@ import {
 import { BoardHistory } from "../history/BoardHistory.js";
 import { SelectionMutations } from "../board/interactions/SelectionMutations.js";
 import { ShapeGesture } from "../board/interactions/ShapeGesture.js";
-import { TextInsertionSession } from "../board/interactions/TextInsertionSession.js";
+import { DEFAULT_TEXT_STYLE, TextInsertionSession } from "../board/interactions/TextInsertionSession.js";
 import { PanGesture } from "../board/interactions/PanGesture.js";
 import { TouchNavigation } from "../board/interactions/TouchNavigation.js";
 import { createBoardOperationAnalytics } from "../board/analytics/BoardOperationAnalytics.js";
@@ -161,6 +161,7 @@ export default {
     selectedShape: { type: String, default: "rectangle" },
     boardTheme: { type: String, default: "light" },
     selectedColor: { type: String, default: null },
+    newTextStyle: { type: Object, default: () => DEFAULT_TEXT_STYLE },
     sessionReady: { type: Boolean, default: true },
     sidebarPinned: { type: Boolean, default: false },
     selectionPanelSuspended: { type: Boolean, default: false },
@@ -179,6 +180,7 @@ export default {
         selectionType: null,
         selectionCount: 0,
         actions: [],
+        textStyle: null,
       },
     };
   },
@@ -561,6 +563,7 @@ export default {
         ...this.selectionPanel,
         visible: false,
         actions: [],
+        textStyle: null,
       };
     },
     _selectionClientBox(active) {
@@ -620,6 +623,9 @@ export default {
         selectionType: meta.selectionType,
         selectionCount: meta.selectionCount,
         actions: meta.actions,
+        textStyle: meta.selectionType === 'text'
+          ? { fontFamily: active.fontFamily || 'Arial', fontSize: active.fontSize || 32 }
+          : null,
       };
       const prev = this.selectionPanel;
       const same = prev.visible === next.visible
@@ -628,7 +634,9 @@ export default {
         && prev.placement === next.placement
         && prev.selectionType === next.selectionType
         && prev.selectionCount === next.selectionCount
-        && prev.actions.join() === next.actions.join();
+        && prev.actions.join() === next.actions.join()
+        && prev.textStyle?.fontFamily === next.textStyle?.fontFamily
+        && prev.textStyle?.fontSize === next.textStyle?.fontSize;
       if (!same) this.selectionPanel = next;
     },
     _clearGeometryEditing() {
@@ -717,6 +725,20 @@ export default {
         return;
       }
       if (actionId === ACTION_EDIT) this.editSelection();
+    },
+    async onTextStyle(patch) {
+      const active = this.canvas?.getActiveObject();
+      if (!this._boardLifecycle.isReady() || !active || active.isEditing
+        || !this.canvas.getObjects().includes(active)
+        || this._boardObjectPolicy.kindOf(active) !== 'text') return false;
+      try {
+        await this._ensureBoardController('ui').update(getMathBoardObjectId(active), patch);
+        this.refreshSelectionPanel();
+        return true;
+      } catch (error) {
+        console.error('Text formatting failed', error);
+        return false;
+      }
     },
     _focusBoard() {
       const root = this.$refs.boardRoot;
@@ -1486,8 +1508,12 @@ export default {
         canvas: this.canvas,
         getInk: () => this.activeInk,
         getInkMode: () => this.inkMode,
+        getTextStyle: () => this.newTextStyle,
         scheduleFocus: async (callback) => { await this.$nextTick(); callback(); },
-        onStarted: () => trackEvent(ANALYTICS_EVENTS.TEXT_CREATION_STARTED),
+        onStarted: () => {
+          trackEvent(ANALYTICS_EVENTS.TEXT_CREATION_STARTED);
+          this.$emit('text-creation-started');
+        },
         onCancelled: (text) => {
           this._boardHistory.removeRetained(text);
           trackEvent(ANALYTICS_EVENTS.TEXT_CREATION_CANCELLED);
@@ -1524,6 +1550,7 @@ export default {
       // Canvas constructor options.
       delete obj.boardTheme;
       delete obj.selectedColor;
+      delete obj.newTextStyle;
       delete obj.selectionPanelSuspended;
       delete obj.sidebarPinned;
       Object.keys(obj).forEach((key) => {
@@ -1666,6 +1693,9 @@ export default {
       this.applyToolCursor(newTool);
       this._syncGeometryEditing();
       this.refreshSelectionPanel();
+    },
+    'selectionPanel.textStyle'(style) {
+      this.$emit('selection-text-style', style);
     },
     selectionPanelSuspended() {
       this.refreshSelectionPanel();
