@@ -244,6 +244,7 @@ export default {
     this._shapeGesture = null;
     this._panGesture = null;
     this._textEditorTarget = null;
+    this._textEditorTargetVisibility = null;
     this._textEditorAnchor = null;
     this._wasSidebarPinned = false;
     // Services stay off data() so they are not reactive proxies.
@@ -862,6 +863,22 @@ export default {
       const position = this._textEditorPosition({ point, object, width: this.textEditor.width });
       if (position) this.textEditor.position = position;
     },
+    _suppressTextEditorTarget() {
+      const object = this._textEditorTarget;
+      if (!object || !this.canvas?.getObjects().includes(object)) return;
+      this._textEditorTargetVisibility = { object, visible: object.visible };
+      object.set('visible', false);
+      object.dirty = true;
+      this.canvas.requestRenderAll();
+    },
+    _restoreTextEditorTarget() {
+      const target = this._textEditorTargetVisibility;
+      this._textEditorTargetVisibility = null;
+      if (!target || !this.canvas?.getObjects().includes(target.object)) return;
+      target.object.set('visible', target.visible);
+      target.object.dirty = true;
+      this.canvas.requestRenderAll();
+    },
     _emitTextEditorState() {
       this.$emit('text-editor-state', {
         open: this.textEditor.visible,
@@ -951,6 +968,7 @@ export default {
         trackEvent(ANALYTICS_EVENTS.TEXT_CREATION_STARTED);
         this.$emit('text-creation-started');
       } else {
+        this._suppressTextEditorTarget();
         this._hideSelectionPanel();
         trackEvent(ANALYTICS_EVENTS.TEXT_EDIT_STARTED);
       }
@@ -1015,6 +1033,8 @@ export default {
       if (!creating && target && contentUnchanged && styleUnchanged && inkUnchanged) {
         this.textEditor.visible = false;
         this.textEditor.busy = false;
+        await this.$nextTick();
+        this._restoreTextEditorTarget();
         this._textEditorTarget = null;
         this._textEditorAnchor = null;
         this._emitTextEditorState();
@@ -1061,6 +1081,7 @@ export default {
       }
 
       this._textEditorTarget = null;
+      this._restoreTextEditorTarget();
       this._textEditorAnchor = null;
       this.textEditor.busy = false;
       this.canvas.requestRenderAll();
@@ -1828,6 +1849,7 @@ export default {
     });
   },
   beforeUnmount() {
+    this._restoreTextEditorTarget();
     this._boardLifecycle.dispose();
     this.disablePlotInsertion();
     this._clearGeometryEditing();

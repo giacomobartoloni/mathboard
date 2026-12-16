@@ -39,6 +39,25 @@ async function createText(page, value) {
   return waitForState(page, (s) => s.objects.some((o) => o.objectKind === 'text' && o.text === value))
 }
 
+async function countDarkCanvasPixels(page, region) {
+  const canvas = await page.locator('canvas.lower-canvas').boundingBox()
+  return page.evaluate(({ region, canvas }) => {
+    const element = document.querySelector('#boardcontainer canvas.lower-canvas')
+    const scaleX = element.width / canvas.width
+    const scaleY = element.height / canvas.height
+    const left = Math.max(0, Math.floor((region.x - canvas.x) * scaleX))
+    const top = Math.max(0, Math.floor((region.y - canvas.y) * scaleY))
+    const right = Math.min(element.width, Math.ceil((region.x + region.width - canvas.x) * scaleX))
+    const bottom = Math.min(element.height, Math.ceil((region.y + region.height - canvas.y) * scaleY))
+    const pixels = element.getContext('2d').getImageData(left, top, right - left, bottom - top).data
+    let count = 0
+    for (let index = 0; index < pixels.length; index += 4) {
+      if (pixels[index + 3] > 0 && pixels[index] < 80 && pixels[index + 1] < 80 && pixels[index + 2] < 80) count += 1
+    }
+    return count
+  }, { region, canvas })
+}
+
 async function dblclickFormula(page, formula) {
   await clickOnCanvas(page, {
     x: Math.round(formula.left + (formula.width || 40) / 2),
@@ -101,6 +120,29 @@ test('E2E-P0-004 text create and edit survive history', async ({ page }) => {
   await clickRedo(page)
   state = await waitForState(page, (s) => s.objects.some((o) => o.text === 'equazione 2'))
   expect(state.objects[0].text).toBe('equazione 2')
+})
+
+test('editing structured text suppresses its canvas rendering until the editor closes', async ({ page }) => {
+  await gotoBoard(page)
+  await page.evaluate(() => window.__MATHBOARD_E2E__.createObjects([{
+    type: 'text', text: 'Original first line\nOriginal second line', left: 320, top: 220,
+  }], { select: true }))
+
+  await selectTool(page, 'Select')
+  await clickOnCanvas(page, { x: 350, y: 235 })
+  const historyBeforeEdit = (await getBoardState(page)).history
+  await clickOnCanvas(page, { x: 350, y: 235, clickCount: 2 })
+
+  const editor = getTextEditor(page)
+  await expect(editor).toBeAttached()
+  const editorBox = await editor.boundingBox()
+  const canvasInk = () => countDarkCanvasPixels(page, editorBox)
+  await expect.poll(canvasInk).toBe(0)
+
+  await page.keyboard.press('Escape')
+  await expect(editor).not.toBeAttached()
+  await expect.poll(canvasInk).toBeGreaterThan(50)
+  expect((await getBoardState(page)).history).toEqual(historyBeforeEdit)
 })
 
 test('E2E-P0-005 formula lifecycle is atomic and editable', async ({ page }) => {
