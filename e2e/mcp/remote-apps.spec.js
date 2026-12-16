@@ -389,6 +389,7 @@ test('real MCP endpoint, Apps sandbox, versioned refresh, stale share, editable 
   const callsBeforeViewControls = viewerToolCalls.length
 
   const fitControl = viewer.getByRole('button', { name: 'Fit to board' })
+  await expect(viewer.getByRole('button', { name: 'Snap to Grid' })).toHaveCount(0)
   await expect(fitControl).toBeVisible()
   await expect(fitControl.locator('svg')).toHaveAttribute('data-icon', 'arrows-to-dot')
   await expect(fitControl).toHaveText('')

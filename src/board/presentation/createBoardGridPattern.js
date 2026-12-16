@@ -5,8 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 */
 
 import { Pattern } from 'fabric'
-
-const GRID_SIZE = 40
+import { MACRO_GRID_SIZE as GRID_SIZE } from '../geometry/gridSnap.js'
 
 /** Create the browser-side board surface used by standalone and MCP viewers. */
 export function createBoardGridPattern(theme) {
