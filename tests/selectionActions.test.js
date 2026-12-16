@@ -56,8 +56,18 @@ test('formula is the only single selection that offers Edit', () => {
   assert.deepEqual(selectionActions('unknown'), [ACTION_DUPLICATE, ACTION_DELETE])
 })
 
-test('text, path, and shape do not get a type-specific Edit action', () => {
-  assert.equal(selectionKind(objectOf('IText')), 'text')
+test('only structured text, path, and formula offer Edit actions', () => {
+  const legacyText = objectOf('IText')
+  assert.equal(selectionKind(legacyText), 'text')
+  assert.deepEqual(selectionMeta(legacyText).actions, [ACTION_DUPLICATE, ACTION_DELETE])
+
+  const richText = objectOf('MathBoardText', {
+    objectKind: 'text',
+    textDocument: { version: 1, document: { type: 'doc', content: [] } },
+  })
+  assert.equal(selectionKind(richText), 'text')
+  assert.deepEqual(selectionMeta(richText).actions, [ACTION_EDIT, ACTION_DUPLICATE, ACTION_DELETE])
+
   assert.equal(selectionKind(objectOf('Path')), 'path')
   assert.equal(selectionKind(objectOf('Rect')), 'shape')
   assert.equal(selectionKind(objectOf('Line')), 'shape')

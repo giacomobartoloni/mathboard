@@ -59,7 +59,7 @@ export function selectionKind(object) {
 export function selectionActions(kind) {
   if (!kind) return []
   if (kind === 'formula' || kind === 'plot') return [ACTION_EDIT, ACTION_DUPLICATE, ACTION_DELETE]
-  if (kind === 'text') return [ACTION_EDIT, ACTION_DUPLICATE, ACTION_DELETE]
+  if (kind === 'text') return [ACTION_DUPLICATE, ACTION_DELETE]
   if (kind === 'activeSelection') return [ACTION_GROUP, ACTION_DUPLICATE, ACTION_DELETE]
   if (kind === 'group') return [ACTION_UNGROUP, ACTION_DUPLICATE, ACTION_DELETE]
   return [ACTION_DUPLICATE, ACTION_DELETE]
@@ -79,7 +79,9 @@ export function selectionMeta(object) {
     hasSelection: true,
     selectionCount,
     selectionType,
-    actions: selectionActions(selectionType),
+    actions: selectionType === 'text' && boardObjectPolicy.isStructuredText(object)
+      ? [ACTION_EDIT, ...selectionActions(selectionType)]
+      : selectionActions(selectionType),
   }
 }
 

@@ -95,8 +95,12 @@ export class BoardObjectPolicy {
   }
 
   isText(object) {
-    return Boolean(object?.objectKind === BOARD_OBJECT_KINDS.TEXT && object?.textDocument)
+    return this.isStructuredText(object)
       || isFabricType(object, 'IText', 'Text', 'Textbox')
+  }
+
+  isStructuredText(object) {
+    return Boolean(object?.objectKind === BOARD_OBJECT_KINDS.TEXT && object?.textDocument)
   }
 
   isPath(object) {
