@@ -140,3 +140,76 @@ test('topbar keeps the logo, Share and Boards separated across responsive widths
       `vertical alignment at ${width}px`).toBeLessThanOrEqual(3)
   }
 })
+
+test.describe('native touch navigation', () => {
+  test.use({ hasTouch: true })
+
+  test('pinch zooms at the midpoint without activating any selected tool', async ({ page }) => {
+    await gotoBoard(page)
+    const cdp = await page.context().newCDPSession(page)
+    const touch = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+    const reset = page.locator('.zoom-button.reset')
+
+    for (const [name, shortcut] of [
+      ['Select', 'v'], ['Pan', 'h'], ['Pen', 'p'], ['Shapes', 's'],
+      ['Text', 't'], ['Formula', 'f'], ['Graph', 'g'],
+    ]) {
+      await page.keyboard.press(shortcut)
+      const tool = page.getByRole('button', { name, exact: true })
+      await expect(tool).toHaveAttribute('aria-pressed', 'true')
+      const before = await getBoardState(page)
+      // Reset clicks can scroll the page; measure current client coordinates.
+      const canvas = await canvasBox(page)
+      const point = (id, x, y) => ({ id, x: canvas.x + x, y: canvas.y + y })
+
+      // Separate native touchstarts matter: the first must not trigger the tool.
+      await touch('touchStart', [point(1, 320, 220)])
+      await touch('touchStart', [point(1, 320, 220), point(2, 420, 220)])
+      await touch('touchMove', [point(1, 280, 240), point(2, 480, 240)])
+      await touch('touchEnd', [])
+
+      await expect(reset).toHaveText('200%')
+      const after = await getBoardState(page)
+      expect(after.zoom).toBeCloseTo(2, 3)
+      // The midpoint moves from (370, 220) to (380, 240).
+      expect((380 - after.viewportTransform[4]) / after.zoom)
+        .toBeCloseTo((370 - before.viewportTransform[4]) / before.zoom, 2)
+      expect((240 - after.viewportTransform[5]) / after.zoom)
+        .toBeCloseTo((220 - before.viewportTransform[5]) / before.zoom, 2)
+      expect(after.objects).toEqual(before.objects)
+      expect(after.history).toEqual(before.history)
+      await expect(tool).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Close formula editor' })).toHaveCount(0)
+      await reset.click()
+      await expect(reset).toHaveText('100%')
+    }
+    await cdp.detach()
+  })
+
+  test('single-finger pen strokes and formula taps still work after a cancelled pinch', async ({ page }) => {
+    await gotoBoard(page)
+    const canvas = await canvasBox(page)
+    const cdp = await page.context().newCDPSession(page)
+    const touch = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
+    const point = (id, x, y) => ({ id, x: canvas.x + x, y: canvas.y + y })
+
+    await page.keyboard.press('p')
+    await touch('touchStart', [point(1, 320, 220), point(2, 420, 220)])
+    await touch('touchMove', [point(1, 300, 220), point(2, 440, 220)])
+    await touch('touchCancel', [])
+    expect((await getBoardState(page)).objects).toHaveLength(0)
+
+    await touch('touchStart', [point(3, 280, 180)])
+    await touch('touchMove', [point(3, 320, 200)])
+    await touch('touchMove', [point(3, 380, 240)])
+    await touch('touchEnd', [])
+    await expect.poll(async () => (await getBoardState(page)).objects.length).toBe(1)
+
+    await page.keyboard.press('f')
+    await touch('touchStart', [point(4, 500, 300)])
+    await touch('touchEnd', [])
+    await expect(page.getByRole('button', { name: 'Close formula editor' })).toBeVisible()
+    await cdp.detach()
+  })
+})
