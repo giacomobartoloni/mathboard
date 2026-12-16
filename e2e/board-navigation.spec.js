@@ -146,10 +146,8 @@ test.describe('native touch navigation', () => {
 
   test('pinch zooms at the midpoint without activating any selected tool', async ({ page }) => {
     await gotoBoard(page)
-    const canvas = await canvasBox(page)
     const cdp = await page.context().newCDPSession(page)
     const touch = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
-    const point = (id, x, y) => ({ id, x: canvas.x + x, y: canvas.y + y })
     const reset = page.locator('.zoom-button.reset')
 
     for (const [name, shortcut] of [
@@ -160,6 +158,9 @@ test.describe('native touch navigation', () => {
       const tool = page.getByRole('button', { name, exact: true })
       await expect(tool).toHaveAttribute('aria-pressed', 'true')
       const before = await getBoardState(page)
+      // Reset clicks can scroll the page; measure current client coordinates.
+      const canvas = await canvasBox(page)
+      const point = (id, x, y) => ({ id, x: canvas.x + x, y: canvas.y + y })
 
       // Separate native touchstarts matter: the first must not trigger the tool.
       await touch('touchStart', [point(1, 320, 220)])
