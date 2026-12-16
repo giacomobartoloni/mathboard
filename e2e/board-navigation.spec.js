@@ -170,7 +170,8 @@ test.describe('native touch navigation', () => {
       await expect(reset).toHaveText('200%')
       const after = await getBoardState(page)
       expect(after.zoom).toBeCloseTo(2, 3)
-      expect((370 - after.viewportTransform[4]) / after.zoom)
+      // The midpoint moves from (370, 220) to (380, 240).
+      expect((380 - after.viewportTransform[4]) / after.zoom)
         .toBeCloseTo((370 - before.viewportTransform[4]) / before.zoom, 2)
       expect((240 - after.viewportTransform[5]) / after.zoom)
         .toBeCloseTo((220 - before.viewportTransform[5]) / before.zoom, 2)
