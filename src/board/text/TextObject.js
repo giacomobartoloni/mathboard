@@ -20,6 +20,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 import { Group, classRegistry } from 'fabric'
 import { INK_MODE_AUTO } from '../../config/themes.js'
 
+function hasPaint(value) {
+  return value !== null && value !== undefined
+    && !['none', 'transparent'].includes(String(value).trim().toLowerCase())
+}
+
 /** A selectable semantic text object whose children are renderer output. */
 export class TextObject extends Group {
   constructor(children = [], options = {}) {
@@ -67,11 +72,12 @@ export class TextObject extends Group {
   set(key, value) {
     const fill = typeof key === 'string' ? (key === 'fill' ? value : undefined) : key?.fill
     const result = super.set(key, value)
-    if (fill !== undefined && this._objects?.length) this.applyInk(fill)
+    if (fill !== undefined && this._objects?.length) this.applyInk(fill, { force: true })
     return result
   }
 
-  applyInk(color) {
+  applyInk(color, { force = false } = {}) {
+    if (!force && !hasPaint(this.fill)) return false
     let changed = false
     const walk = object => {
       if (!object || object.mathboardTextErrorIndicator) return
@@ -83,7 +89,7 @@ export class TextObject extends Group {
         object.getObjects().forEach(walk)
         return
       }
-      if (object.fill !== null && object.fill !== undefined && object.fill !== 'none') {
+      if (hasPaint(object.fill)) {
         object.set('fill', color)
         changed = true
       }

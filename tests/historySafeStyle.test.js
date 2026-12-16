@@ -50,14 +50,13 @@ const style = { stroke: '#c92a2a', fill: null, opacity: 0.4, strokeWidth: 5, str
 const rejectsPatch = (fn) => assert.rejects(fn, (error) => error.code === C.INVALID_PATCH)
 
 for (const spec of [rect, { type: 'circle', radius: 30 }, { type: 'line', x1: 0, y1: 0, x2: 30, y2: 40 },
-  { type: 'path', path: [['M', 0, 0], ['L', 20, 30]] }, { type: 'text', text: 'Before' }]) {
+  { type: 'path', path: [['M', 0, 0], ['L', 20, 30]] }]) {
   test(`${spec.type} style patch infers fixed ink and restores all fields through retained modify snapshots`, async () => {
     const { controller, canvas, history } = setup()
     const node = await controller.create(spec)
     const object = canvas.getObjects()[0]
     const before = controller.get(node.id)
     const patch = structuredClone(style)
-    if (spec.type === 'text') patch.text = 'After'
     const updated = await controller.update(node.id, patch)
     for (const [key, value] of Object.entries(patch)) assert.deepEqual(updated[key], value)
     assert.equal(updated.mathboardInkMode, 'fixed')
@@ -76,6 +75,33 @@ for (const spec of [rect, { type: 'circle', radius: 30 }, { type: 'line', x1: 0,
     assert.equal(history.length, 2)
   })
 }
+
+test('structured text style and content patches use a retained replacement', async () => {
+  const { controller, canvas, history } = setup()
+  const node = await controller.create({ type: 'text', text: 'Before' })
+  const before = controller.get(node.id)
+  const patch = { ...structuredClone(style), text: 'After' }
+  const updated = await controller.update(node.id, patch)
+
+  for (const [key, value] of Object.entries(patch)) assert.deepEqual(updated[key], value)
+  assert.equal(updated.mathboardInkMode, 'fixed')
+  assert.equal(updated.textDocument.document.content[0].content[0].text, 'After')
+  assert.equal(history.length, 2)
+  const replacement = history.at(-1)
+  assert.equal(replacement.type, 'replace')
+  assert.deepEqual(replacement.added.strokeDashArray, [9, 4])
+  patch.strokeDashArray[0] = 999
+  assert.deepEqual(replacement.added.strokeDashArray, [9, 4])
+
+  canvas.remove(replacement.added)
+  canvas.insertAt(replacement.index, replacement.removed)
+  assert.deepEqual(controller.get(node.id), before)
+  canvas.remove(replacement.removed)
+  canvas.insertAt(replacement.index, replacement.added)
+  assert.deepEqual(controller.get(node.id), updated)
+  await controller.update(node.id, structuredClone(style))
+  assert.equal(history.length, 2)
+})
 
 test('invalid primitive styles reject the whole patch without changing paint or history', async () => {
   const { controller, history } = setup()

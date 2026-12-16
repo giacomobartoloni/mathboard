@@ -26,6 +26,7 @@ import { normalizeExplicitPaint, normalizeUpdatePaint } from './objects/normaliz
 import { readSemanticBoardObject, toBoardDocumentNode } from './objects/serialize.js'
 import { validateCreateSpec, validateObjectPatch } from './objects/validateCreateSpec.js'
 import { TRANSFORM_KEYS } from './objects/constants.js'
+import { legacyTextToEditorDocument, textDocumentFromEditorDocument } from './text/document.js'
 import { snapshotObject, snapshotsEqual, applySnapshot } from '../history/commandLog.js'
 import { serializeBoardState } from './observe/serializeBoardState.js'
 import { withPlotStatus } from './observe/publicPlotStatus.js'
@@ -40,6 +41,18 @@ function findNode(nodes, id) {
     if (child) return child
   }
   return null
+}
+
+/** Promote non-empty string specs to the structured model; persisted legacy nodes bypass this path. */
+function normalizeCreatedText(spec) {
+  if (spec.type === 'group') {
+    return { ...spec, objects: spec.objects.map(normalizeCreatedText) }
+  }
+  if (spec.type !== 'text' || spec.textDocument || !spec.text) return spec
+  return {
+    ...spec,
+    textDocument: textDocumentFromEditorDocument(legacyTextToEditorDocument(spec.text)),
+  }
 }
 
 /** Canvas-bound local application API. Mutations commit through the injected history boundary. */
@@ -201,7 +214,7 @@ export class BoardController {
     try { specs = structuredClone(specs) } catch (cause) {
       throw new BoardControllerError(C.INVALID_SPEC, 'Cannot clone object spec.', { cause })
     }
-    specs = specs.map(spec => normalizeExplicitPaint(normalizeCreateOrigins(spec)))
+    specs = specs.map(spec => normalizeExplicitPaint(normalizeCreateOrigins(normalizeCreatedText(spec))))
     const objects = await this._materialize(specs)
     try {
       if (this._canvas() !== canvas || (lease && !this._lifecycle.assertCurrent(lease))) {
@@ -243,6 +256,10 @@ export class BoardController {
     const object = this._target(canvas, id)
     validateObjectPatch(patch, this._policy.kindOf(object))
     patch = structuredClone(patch)
+    if (this._policy.isText(object) && object.textDocument
+      && typeof patch.text === 'string' && !('textDocument' in patch)) {
+      patch.textDocument = textDocumentFromEditorDocument(legacyTextToEditorDocument(patch.text))
+    }
     const hasPaint = 'fill' in patch || 'stroke' in patch
     patch = normalizeUpdatePaint(patch, this._policy.kindOf(object))
     if (this._policy.isPlot(object)) {

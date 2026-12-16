@@ -306,7 +306,7 @@ test('getObjects returns detached path arrays in z-order', async () => {
   assert.deepEqual(controller.getObjects().map((n) => n.id), nodes.map((n) => n.id))
 })
 
-test('transform and text updates preserve identity and produce undoable modify snapshots', async () => {
+test('transform and text updates preserve identity and produce undoable history', async () => {
   const { controller, canvas, history } = setup()
   const text = await controller.create({ type: 'text', text: 'before', left: 20 })
   const updated = await controller.update(text.id, { text: 'after', left: 80 })
@@ -314,12 +314,14 @@ test('transform and text updates preserve identity and produce undoable modify s
   assert.equal(updated.text, 'after')
   assert.equal(updated.left, 80)
   const command = history.at(-1)
-  assert.equal(command.type, 'modify')
+  assert.equal(command.type, 'replace')
   assert.equal(history.length, 2)
-  applySnapshot(canvas.getObjects()[0], command.entries[0].before)
+  canvas.remove(command.added)
+  canvas.insertAt(command.index, command.removed)
   assert.equal(controller.get(text.id).text, 'before')
   assert.equal(controller.get(text.id).left, 20)
-  applySnapshot(canvas.getObjects()[0], command.entries[0].after)
+  canvas.remove(command.removed)
+  canvas.insertAt(command.index, command.added)
   await controller.update(text.id, { text: 'after', left: 80 })
   assert.equal(history.length, 2)
 })
@@ -505,6 +507,16 @@ test('async Formula replacement rechecks stability before touching live selectio
   assert.equal(canvas.getObjects()[0], original)
   assert.equal(canvas.getActiveObject(), selection)
   assert.equal(history.length, 2)
+})
+
+test('new plain-text creations use structured text, including nested Group text', async () => {
+  const { controller, canvas } = setup()
+  const text = await controller.create({ type: 'text', text: 'Created from a plain string' })
+  assert.equal(text.textDocument.document.content[0].content[0].text, 'Created from a plain string')
+  assert.equal(canvas.getObjects()[0].objectKind, 'text')
+
+  const group = await controller.create({ type: 'group', objects: [{ type: 'text', text: 'Nested plain string' }] })
+  assert.equal(group.objects[0].textDocument.document.content[0].content[0].text, 'Nested plain string')
 })
 
 test('afterMutation failure preserves successful committed response', async (t) => {
