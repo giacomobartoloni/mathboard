@@ -14,10 +14,10 @@
     }
   ],
   "vars": {
-    "MCP_ENABLED": "false",
+    "MCP_ENABLED": "true",
     "MCP_SERVER_ORIGIN": "https://mcp.mathboard.app",
     "MCP_VIEWER_ORIGIN": "https://mcp.mathboard.app",
-    "MATHBOARD_APP_ORIGIN": "",
+    "MATHBOARD_APP_ORIGIN": "https://mathboard.app",
     "MCP_ANALYTICS_ENABLED": "false",
     "MCP_SERVER_ANALYTICS_ENABLED": "false",
     "MCP_AUTH_MODE": "anonymous"
@@ -32,8 +32,7 @@
   "r2_buckets": [
     {
       "binding": "BOARD_SHARES",
-      "bucket_name": "mathboard-mcp-pilot",
-      "remote": false
+      "bucket_name": "mathboard-board-shares"
     }
   ],
   "ratelimits": [

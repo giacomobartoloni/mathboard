@@ -30,6 +30,7 @@ test('Import button opens native picker and creates an independent local board',
   const importButton = panel.getByRole('button', { name: 'Import board' })
   const search = panel.getByRole('textbox', { name: 'Find or create a board' })
   await expect(plus).toBeVisible()
+  await expect(importButton).toBeVisible()
   await expect(importButton).toBeEnabled()
   await expect(search).toBeVisible()
   await expect(panel).toHaveCSS('transform', 'none')
@@ -46,6 +47,8 @@ test('Import button opens native picker and creates an independent local board',
   expect(importBox.x).toBeGreaterThan(plusBox.x + plusBox.width)
   expect(searchBox.x).toBeGreaterThan(importBox.x + importBox.width)
   expect(searchBox.width).toBeGreaterThan(80)
+  expect(plusBox.x).toBeGreaterThanOrEqual(0)
+  expect(searchBox.x + searchBox.width).toBeLessThanOrEqual(320)
 
   // The native picker must not filter out .mathboard custom extensions.
   await expect(panel.locator('input[type="file"]')).not.toHaveAttribute('accept')
