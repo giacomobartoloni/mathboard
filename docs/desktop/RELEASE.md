@@ -15,10 +15,7 @@ From the repository root, set the next release version with:
 npm run version:set -- 1.15.0
 ```
 
-The command updates `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`,
-and `src-tauri/Cargo.lock`; it requires an aligned starting version and accepts
-only numeric `major.minor.patch` versions. Review and commit the four-file diff
-before release. It does not create commits, tags, installers, or releases.
+The command updates `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, and `remote-mcp-server.json`; it requires all five to start aligned and accepts only numeric `major.minor.patch` versions. Review and commit the five-file diff before release. It does not create commits, tags, installers, or releases.
 
 The application identifier is `app.mathboard.desktop`. Treat it as permanent after
 distribution: changing it gives the application a different operating-system identity

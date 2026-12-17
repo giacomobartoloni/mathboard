@@ -16,7 +16,7 @@ Status: metadata prepared and validated offline. Not yet published to the offici
 | --- | --- |
 | `name` | `app.mathboard/mathboard` |
 | `remotes[0]` | `streamable-http` at `https://mcp.mathboard.app/mcp` |
-| `version` | Matches the deployed server release (currently `1.15.0`, as reported by `serverInfo`) |
+| `version` | Kept in sync with the release by `npm run version:set` (currently `1.16.0`) |
 
 The file is registry metadata only. It is not served by the site or the Worker and is not copied into `dist-mcp/`; `mcp-publisher` uploads it and the Registry exposes it. The endpoint itself is already served by `wrangler.mcp.json` (see [Remote MCP deployment](remote-mcp-deployment.md)).
 
@@ -66,7 +66,7 @@ Verify the listing after publishing:
 curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=app.mathboard/mathboard"
 ```
 
-For each new release, bump `version` in `remote-mcp-server.json` to the version reported by the deployed server and run `validate`/`publish` again. Published versions are immutable; rerun with `--skip-existing` only for an identical active version. Never commit `key.pem` or the private key.
+`version` is updated together with `package.json`, `package-lock.json` and the Tauri Cargo files by `npm run version:set -- <major.minor.patch>`; do not edit it by hand. The script refuses to bump if the files disagree. Publish after deploying the matching server release and running `validate`/`publish` again. Published versions are immutable; rerun with `--skip-existing` only for an identical active version. Never commit `key.pem` or the private key.
 
 ## Local desktop server
 
