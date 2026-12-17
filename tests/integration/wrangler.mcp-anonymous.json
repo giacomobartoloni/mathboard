@@ -12,7 +12,8 @@
     "MCP_SERVER_ORIGIN": "https://mcp.mathboard.test",
     "MCP_VIEWER_ORIGIN": "https://mcp.mathboard.test",
     "MATHBOARD_APP_ORIGIN": "https://editor.mathboard.test",
-    "MCP_AUTH_MODE": "anonymous"
+    "MCP_AUTH_MODE": "anonymous",
+    "MCP_TEST_ALLOCATION_BUDGET": "4"
   },
   "assets": {
     "directory": "../../dist-mcp",
