@@ -1,0 +1,64 @@
+# MathBoard
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Release tags
+
+on:
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Create immutable release tags
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.MATHBOARD_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="$(jq -er '.version | strings' package.json)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha="$(git rev-parse HEAD)"
+          git merge-base --is-ancestor "$sha" origin/main
+          version_tag="v$version"
+          rc_tag="desktop-v$version-rc.1"
+
+          # A later commit with the same version is not a new release.
+          if git show-ref --verify --quiet "refs/tags/$version_tag" &&
+             [[ "$(git rev-parse "$version_tag^{commit}")" != "$sha" ]]; then
+            echo "Version $version is already tagged; skipping."
+            exit 0
+          fi
+
+          refs=()
+          for tag in "$version_tag" "$rc_tag"; do
+            if git show-ref --verify --quiet "refs/tags/$tag"; then
+              if [[ "$(git rev-parse "$tag^{commit}")" != "$sha" ]]; then
+                echo "::error::Existing tag $tag points to a different commit."
+                exit 1
+              fi
+            else
+              refs+=("$sha:refs/tags/$tag")
+            fi
+          done
+          if (( ${#refs[@]} == 0 )); then
+            echo "Both release tags already exist."
+            exit 0
+          fi
+
+          # A repository-scoped token is required to trigger the native workflow.
+          gh auth setup-git
+          git push --atomic origin "${refs[@]}"

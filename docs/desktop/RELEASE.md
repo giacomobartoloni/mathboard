@@ -104,16 +104,19 @@ pipeline. A pull request only runs the source verification job (no package uploa
 No installer is uploaded until a matching tag is pushed; no release is made public
 by the workflow.
 
-### Create a candidate (manual owner approval required)
+### Create a candidate (automated first RC)
 
-1. Merge the Tauri desktop PR into `develop`, then integrate the approved desktop
-   version into `main`. The workflow itself may be merged later and is deliberately
-   developed as a separate, stacked PR.
-2. Confirm `main` has green CI and the committed `package.json`,
-   `src-tauri/Cargo.toml`, and `src-tauri/Cargo.lock` versions agree.
-3. On the reviewed, immutable release commit reachable from `main`, create and
-   push a unique tag in the form `desktop-v1.10.0-rc.1` (or `desktop-v1.10.0`).
-   The version part must equal the package and Cargo versions. Never reuse a tag.
+1. Merge the owner-approved release into `main` with aligned package and Cargo
+   versions. This approval authorizes creation of the first draft candidate.
+2. After a successful push-triggered `CI` run on `main`,
+   `.github/workflows/release-tags.yml` reads the verified commit's package
+   version and creates `vMAJOR.MINOR.PATCH` and
+   `desktop-vMAJOR.MINOR.PATCH-rc.1` on that commit. Existing tags are never
+   moved; later commits with the same tagged version do not create new candidates.
+3. Configure the repository Actions secret `MATHBOARD_RELEASE_TOKEN` with a
+   fine-grained personal access token restricted to MathBoard and Contents
+   read/write. The default GitHub token cannot trigger the tag-push workflow.
+   The Homebrew tap App is separate and must remain scoped to the tap.
 4. Check the `Desktop Release Candidate` workflow: the source verification job
    first checks the tag syntax, version consistency, main ancestry, lint, tests,
    and production build. Packaging is not allowed if verification fails.
@@ -127,15 +130,15 @@ by the workflow.
    assets, verifies both macOS architectures and all Windows/Linux formats,
    then uploads `SHA256SUMS.txt`.
 
-Example tagging commands (run only after approval and checkout of the verified
-release commit on `main`):
+For a subsequent RC, use a new suffix (for example `rc.2`) manually, only after
+approval and checkout of the verified release commit on `main`:
 
 ```sh
 git fetch origin
 git switch main
 git pull --ff-only origin main
-git tag desktop-v1.10.0-rc.1
-git push origin desktop-v1.10.0-rc.1
+git tag desktop-v1.10.0-rc.2
+git push origin desktop-v1.10.0-rc.2
 ```
 
 The tag push triggers a billable GitHub Actions matrix and creates a **draft**, not
