@@ -111,9 +111,11 @@ export default {
   background: transparent;
   color: var(--text-primary);
   cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
 }
 .text-style-options button:hover {
-  background: var(--surface-secondary);
+  background-color: var(--hover-bg);
+  transform: translateY(-1px);
 }
 .text-style-options button:focus-visible {
   outline: 2px solid var(--text-primary);

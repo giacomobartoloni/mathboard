@@ -57,6 +57,36 @@ test('text font and size controls produce history-safe semantic text updates', a
   await expect.poll(readText).toMatchObject(styled);
 });
 
+test('text formatting buttons use the same hover feedback as drawing tools', async ({ page }) => {
+  await gotoBoard(page);
+  await selectTool(page, 'Text');
+
+  const formatting = page.getByRole('group', { name: 'Text formatting' });
+  const sizeButton = formatting.getByRole('button', { name: 'XL (64 px)' });
+  const panButton = page.getByRole('toolbar', { name: 'Drawing tools' })
+    .getByRole('button', { name: 'Pan' });
+  const readHoverStyle = button => button.evaluate(element => {
+    const style = getComputedStyle(element);
+    return {
+      backgroundColor: style.backgroundColor,
+      offsetY: new DOMMatrixReadOnly(style.transform).m42,
+    };
+  });
+  const expectedHoverColor = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    context.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--hover-bg');
+    return context.fillStyle;
+  });
+
+  await panButton.hover();
+  const toolHover = { backgroundColor: expectedHoverColor, offsetY: -1 };
+  await expect.poll(() => readHoverStyle(panButton)).toEqual(toolHover);
+
+  await sizeButton.hover();
+  await expect.poll(() => readHoverStyle(sizeButton)).toEqual(toolHover);
+});
+
 test('font and size controls style only the selected text range', async ({ page }) => {
   await gotoBoard(page);
   await selectTool(page, 'Text');

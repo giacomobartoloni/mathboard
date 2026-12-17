@@ -122,7 +122,7 @@ test('E2E-P0-004 text create and edit survive history', async ({ page }) => {
   expect(state.objects[0].text).toBe('equazione 2')
 })
 
-test('editing structured text suppresses its canvas rendering until the editor closes', async ({ page }) => {
+test('editing structured text hides both selection frames until the editor closes', async ({ page }) => {
   await gotoBoard(page)
   await page.evaluate(() => window.__MATHBOARD_E2E__.createObjects([{
     type: 'text', text: 'Original first line\nOriginal second line', left: 320, top: 220,
@@ -135,6 +135,10 @@ test('editing structured text suppresses its canvas rendering until the editor c
 
   const editor = getTextEditor(page)
   await expect(editor).toBeAttached()
+  expect((await getBoardState(page)).active).toMatchObject({ hasBorders: false, hasControls: false })
+  const editorOutline = await page.locator('.rich-text-editor .tiptap')
+    .evaluate(element => getComputedStyle(element).outlineStyle)
+  expect(editorOutline).toBe('none')
   const editorBox = await editor.boundingBox()
   const canvasInk = () => countDarkCanvasPixels(page, editorBox)
   await expect.poll(canvasInk).toBe(0)
@@ -142,6 +146,7 @@ test('editing structured text suppresses its canvas rendering until the editor c
   await page.keyboard.press('Escape')
   await expect(editor).not.toBeAttached()
   await expect.poll(canvasInk).toBeGreaterThan(50)
+  expect((await getBoardState(page)).active).toMatchObject({ hasBorders: true, hasControls: true })
   expect((await getBoardState(page)).history).toEqual(historyBeforeEdit)
 })
 

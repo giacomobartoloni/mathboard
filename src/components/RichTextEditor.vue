@@ -198,7 +198,7 @@ export default {
 
 .rich-text-editor .tiptap {
   min-height: 1.25em;
-  outline: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  outline: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   caret-color: currentColor;
@@ -213,7 +213,4 @@ export default {
 .rich-text-editor .tiptap ol { margin: 0.35em 0; padding-inline-start: 1.3em; }
 .rich-text-editor .tiptap li > p { margin: 0.15em 0; }
 
-@media (max-width: 760px) {
-  .rich-text-editor .tiptap { outline-width: 2px; }
-}
 </style>

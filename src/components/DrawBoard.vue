@@ -873,8 +873,13 @@ export default {
     _suppressTextEditorTarget() {
       const object = this._textEditorTarget;
       if (!object || !this.canvas?.getObjects().includes(object)) return;
-      this._textEditorTargetVisibility = { object, visible: object.visible };
-      object.set('visible', false);
+      this._textEditorTargetVisibility = {
+        object,
+        visible: object.visible,
+        hasBorders: object.hasBorders,
+        hasControls: object.hasControls,
+      };
+      object.set({ visible: false, hasBorders: false, hasControls: false });
       object.dirty = true;
       this.canvas.requestRenderAll();
     },
@@ -882,7 +887,11 @@ export default {
       const target = this._textEditorTargetVisibility;
       this._textEditorTargetVisibility = null;
       if (!target || !this.canvas?.getObjects().includes(target.object)) return;
-      target.object.set('visible', target.visible);
+      target.object.set({
+        visible: target.visible,
+        hasBorders: target.hasBorders,
+        hasControls: target.hasControls,
+      });
       target.object.dirty = true;
       this.canvas.requestRenderAll();
     },
