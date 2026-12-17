@@ -57,6 +57,17 @@ function authorized(request, token) {
 
 export default {
   async fetch(request, env, ctx) {
+    const url = new URL(request.url)
+    if (request.method === 'GET' && url.pathname === '/mcp/.well-known/glama.json') {
+      return new Response(JSON.stringify({
+        $schema: 'https://glama.ai/mcp/schemas/connector.json',
+        claim: 'glama_claim_frXqH-WYpb-xTAud4wHtoHj3UkTKNkX4',
+      }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      })
+    }
+
     if (env.MCP_ENABLED !== 'true') return response(404)
     const origins = deploymentOrigins(env)
     // Existing private Previews remain private unless explicitly switched by the operator.
@@ -72,14 +83,13 @@ export default {
     if (!env.ASSETS) issues.push('assets')
     if (issues.length) {
       // Only fixed configuration categories, never binding or secret values.
-      const headers = env.MCP_PREVIEW_MODE === 'true' && new URL(request.url).pathname === '/mcp'
+      const headers = env.MCP_PREVIEW_MODE === 'true' && url.pathname === '/mcp'
         ? { 'X-MathBoard-Preview-Config': issues.join(', ') }
         : {}
       return response(503, headers)
     }
 
     const { serverOrigin, viewerOrigin, appOrigin, preview } = origins
-    const url = new URL(request.url)
     if (url.origin !== serverOrigin) return response(403)
 
     if (url.pathname === '/mcp') {

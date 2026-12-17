@@ -48,6 +48,22 @@ async function deploymentFetch(worker, token, input, init) {
   return response
 }
 
+async function assertGlamaVerification(worker, origin) {
+  const endpoint = origin + '/mcp/.well-known/glama.json'
+  for (const headers of [{}, { Origin: 'https://other.example', Authorization: 'Bearer invalid' }]) {
+    const response = await worker.fetch(endpoint, { headers, redirect: 'manual' })
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('Content-Type'), 'application/json')
+    assert.equal(response.headers.get('Location'), null)
+    assert.deepEqual(await response.json(), {
+      $schema: 'https://glama.ai/mcp/schemas/connector.json',
+      claim: 'glama_claim_frXqH-WYpb-xTAud4wHtoHj3UkTKNkX4',
+    })
+  }
+  assert.equal((await worker.fetch(endpoint, { method: 'POST' })).status, 404)
+  assert.equal((await worker.fetch(endpoint + '.other')).status, 404)
+}
+
 test('the candidate Wrangler configuration defaults to disabled, including matching static assets', async () => {
   const config = JSON.parse(await readFile(candidateConfig, 'utf8'))
   assert.equal(config.vars.MCP_ENABLED, 'false')
@@ -86,6 +102,7 @@ test('the candidate Wrangler configuration defaults to disabled, including match
 
   await withWorker(candidateConfig, async worker => {
     const origin = config.vars.MCP_SERVER_ORIGIN
+    await assertGlamaVerification(worker, origin)
     for (const path of ['/mcp', '/mcp/viewer.html', '/assets/unknown.js']) {
       const response = await worker.fetch(origin + path)
       assert.equal(response.status, 404)
@@ -123,6 +140,7 @@ for (const deployment of [
     assert.equal(Boolean(token), !anonymous)
     const endpoint = mcpOrigin + '/mcp'
     await withWorker(deployment.config, async worker => {
+      await assertGlamaVerification(worker, mcpOrigin)
       const missing = await worker.fetch(endpoint, { method: 'POST' })
       assert.equal(missing.headers.get('Access-Control-Allow-Origin'), null)
       if (anonymous) {
