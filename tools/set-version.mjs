@@ -33,15 +33,19 @@ function replaceCargoVersion(source, version) {
 }
 
 function setVersion(version) {
-  const paths = ['package.json', 'package-lock.json', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock']
-  const [npm, npmLock, cargoToml, cargoLock] = paths.map(path => readFileSync(new URL('../' + path, import.meta.url), 'utf8'))
+  const paths = ['package.json', 'package-lock.json', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', 'remote-mcp-server.json']
+  const [npm, npmLock, cargoToml, cargoLock, mcpServer] = paths.map(path => readFileSync(new URL('../' + path, import.meta.url), 'utf8'))
   const pkg = JSON.parse(npm)
   const lock = JSON.parse(npmLock)
+  const server = JSON.parse(mcpServer)
   if (pkg.name !== 'mathboard' || lock.name !== 'mathboard' || lock.packages?.['']?.name !== 'mathboard') {
     throw new Error('Unexpected npm root package name')
   }
+  if (server.name !== 'app.mathboard/mathboard') {
+    throw new Error('Unexpected MCP Registry server name')
+  }
   const versions = [pkg.version, lock.version, lock.packages[''].version,
-    cargoVersion(cargoToml, paths[2]), cargoVersion(cargoLock, paths[3])]
+    cargoVersion(cargoToml, paths[2]), cargoVersion(cargoLock, paths[3]), server.version]
   if (new Set(versions).size !== 1) {
     throw new Error('Versions are already inconsistent; fix them before bumping')
   }
@@ -53,11 +57,13 @@ function setVersion(version) {
   pkg.version = version
   lock.version = version
   lock.packages[''].version = version
+  server.version = version
   const updated = [
     JSON.stringify(pkg, null, 2) + '\n',
     JSON.stringify(lock, null, 2) + '\n',
     replaceCargoVersion(cargoToml, version),
-    replaceCargoVersion(cargoLock, version)
+    replaceCargoVersion(cargoLock, version),
+    JSON.stringify(server, null, 2) + '\n'
   ]
   paths.forEach((path, index) => writeFileSync(new URL('../' + path, import.meta.url), updated[index]))
   console.log('Updated MathBoard version to ' + version + ' in ' + paths.length + ' files')

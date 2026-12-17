@@ -189,6 +189,7 @@ Before enabling collection, verify host names, event tool availability and non-d
 ## References
 
 - [Remote MCP local implementation](remote-mcp-document-foundation.md)
+- [MCP Registry submission](mcp-registry.md)
 - [Cloudflare static asset routing](https://developers.cloudflare.com/workers/static-assets/binding/)
 - [Cloudflare Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/)
 - [MCP Apps CSP and CORS](https://apps.extensions.modelcontextprotocol.io/api/documents/csp-and-cors.html)
