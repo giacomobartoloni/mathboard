@@ -145,6 +145,61 @@ test('editing structured text suppresses its canvas rendering until the editor c
   expect((await getBoardState(page)).history).toEqual(historyBeforeEdit)
 })
 
+test('clicking outside the text editor confirms creation once and closes it', async ({ page }) => {
+  await gotoBoard(page)
+  await selectTool(page, 'Text')
+  await clickOnCanvas(page, { x: 320, y: 220 })
+
+  const editor = getTextEditor(page)
+  await expect(editor).toBeAttached()
+  await editor.fill('Confirmed by outside click')
+
+  const editorBox = await page.locator('.rich-text-editor .tiptap').boundingBox()
+  const canvasBox = await page.locator('canvas.upper-canvas').boundingBox()
+  const outsideX = Math.min(editorBox.x + editorBox.width / 2, canvasBox.x + canvasBox.width - 20)
+  const belowEditor = editorBox.y + editorBox.height + 40
+  const outsideY = belowEditor < canvasBox.y + canvasBox.height - 20
+    ? belowEditor
+    : editorBox.y - 40
+  await page.mouse.click(outsideX, outsideY)
+
+  await expect(editor).not.toBeAttached()
+  const state = await waitForState(page, current => current.objects.some(
+    object => object.objectKind === 'text' && object.text === 'Confirmed by outside click',
+  ))
+  expect(state.objects.filter(object => object.objectKind === 'text')).toHaveLength(1)
+  await expect(editor).not.toBeAttached()
+})
+
+test('switching tools confirms text creation', async ({ page }) => {
+  await gotoBoard(page)
+  await selectTool(page, 'Text')
+  await clickOnCanvas(page, { x: 320, y: 220 })
+
+  const editor = getTextEditor(page)
+  await expect(editor).toBeAttached()
+  await editor.fill('Confirmed before drawing')
+  await selectTool(page, 'Pen')
+
+  await expect(editor).not.toBeAttached()
+  const state = await waitForState(page, current => current.objects.some(
+    object => object.objectKind === 'text' && object.text === 'Confirmed before drawing',
+  ))
+  expect(state.objects.filter(object => object.objectKind === 'text')).toHaveLength(1)
+  await expect(page.getByRole('button', { name: 'Pen', exact: true })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('clicking outside an empty text draft closes it without creating an object', async ({ page }) => {
+  await gotoBoard(page)
+  await selectTool(page, 'Text')
+  await clickOnCanvas(page, { x: 640, y: 400 })
+  const editor = getTextEditor(page)
+  await expect(editor).toBeAttached()
+  await clickOnCanvas(page, { x: 640, y: 500 })
+  await expect(editor).not.toBeAttached()
+  expect((await getBoardState(page)).objects.filter(object => object.objectKind === 'text')).toHaveLength(0)
+})
+
 test('E2E-P0-005 formula lifecycle is atomic and editable', async ({ page }) => {
   await gotoBoard(page)
   const beforeCreate = await getBoardState(page)

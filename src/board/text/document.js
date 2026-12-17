@@ -255,10 +255,12 @@ function convertEditorInlineNodes(nodes) {
 
 function convertEditorBlock(node) {
   if (node.type === 'paragraph' || node.type === 'heading') {
-    const source = node.content.map(textNodeSource).join('')
-    const isPlainSource = node.content.every(child => child.type === 'text' && !(child.marks || []).length)
-    const isMarkedFormulaSource = node.content.length > 0
-      && node.content.every(child => child.type === 'text'
+    // ProseMirror omits `content` when serializing an empty paragraph.
+    const content = node.content ?? []
+    const source = content.map(textNodeSource).join('')
+    const isPlainSource = content.every(child => child.type === 'text' && !(child.marks || []).length)
+    const isMarkedFormulaSource = content.length > 0
+      && content.every(child => child.type === 'text'
         && (child.marks || []).some(mark => mark.type === 'latexSource'))
     const blockFormula = node.type === 'paragraph'
       && (isPlainSource || isMarkedFormulaSource)
@@ -268,7 +270,7 @@ function convertEditorBlock(node) {
     const block = {
       type: node.type,
       ...(node.type === 'heading' ? { attrs: { level: node.attrs?.level === 2 ? 2 : 1 } } : {}),
-      content: convertEditorInlineNodes(node.content),
+      content: convertEditorInlineNodes(content),
     }
     return [block]
   }
