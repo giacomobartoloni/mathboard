@@ -85,7 +85,7 @@ test('create inventory, schemas and synthetic examples agree with real validator
   const update = help.methods.find(m => m.method === 'update')
   assert.deepEqual(Object.keys(help.patchSchemas.shape.properties), [...TRANSFORM_KEYS, ...STYLE_KEYS, 'mathboardInkMode'])
   assert.deepEqual(Object.keys(help.patchSchemas.text.properties), [...TRANSFORM_KEYS, 'text', ...TEXT_KEYS,
-    ...STYLE_KEYS, 'mathboardInkMode'])
+    'textDocument', ...STYLE_KEYS, 'mathboardInkMode'])
   assert.deepEqual(Object.keys(help.patchSchemas.formula.properties), [...TRANSFORM_KEYS, 'latex',
     'fill', 'stroke', 'opacity', 'mathboardInkMode'])
   assert.deepEqual(Object.keys(help.patchSchemas.group.properties), [...TRANSFORM_KEYS, 'opacity'])
@@ -167,6 +167,35 @@ test('representative accepted and rejected creation/patch inputs agree with publ
       assert.equal(acceptsSchema(help.patchSchemas[kind], patch), valid, `${kind}:${JSON.stringify(patch)}`)
     }
   }
+})
+
+test('local agents can create and update styled text with a structured text document', () => {
+  const help = getLocalAgentHelp()
+  const createSchema = help.methods.find(method => method.method === 'create').paramsSchema
+  const textDocument = {
+    version: 1,
+    document: {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [
+        { type: 'text', text: 'Use ' },
+        { type: 'text', text: 'monospace', marks: [
+          { type: 'textStyle', attrs: { fontFamily: 'monospace', fontSize: 48 } },
+        ] },
+      ] }],
+    },
+  }
+  const spec = { type: 'text', textDocument, fontFamily: 'Arial', fontSize: 24 }
+  assert.equal(acceptsSchema(createSchema, { spec }), true)
+  assert.doesNotThrow(() => validateCreateSpec(spec))
+  assert.equal(acceptsSchema(help.patchSchemas.text, { textDocument }), true)
+  assert.doesNotThrow(() => validateObjectPatch({ textDocument }, 'text'))
+
+  const invalid = structuredClone(textDocument)
+  invalid.document.content[0].content[1].marks[0].attrs.fontSize = 0
+  assert.equal(acceptsSchema(createSchema, { spec: { type: 'text', textDocument: invalid } }), false)
+  assert.throws(() => validateCreateSpec({ type: 'text', textDocument: invalid }))
+  assert.equal(acceptsSchema(help.patchSchemas.text, { textDocument: invalid }), false)
+  assert.throws(() => validateObjectPatch({ textDocument: invalid }, 'text'))
 })
 
 

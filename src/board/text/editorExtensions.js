@@ -25,6 +25,7 @@ import {
   textblockTypeInputRule,
   wrappingInputRule,
 } from '@tiptap/core'
+import { isValidTextFontFamily, isValidTextFontSize } from './document.js'
 
 function isEscaped(text, index) {
   let backslashes = 0
@@ -99,6 +100,78 @@ export const LiteralDollar = Mark.create({
 
   renderHTML({ HTMLAttributes }) {
     return ['span', mergeAttributes(HTMLAttributes, { 'data-literal-dollar': '' }), 0]
+  },
+})
+
+function escapeCssString(value) {
+  return value.replace(/\\/gu, '\\\\').replace(/"/gu, '\\"')
+}
+
+function validTextStylePatch(patch) {
+  const keys = Object.keys(patch || {})
+  return keys.length > 0 && keys.every(key => key === 'fontFamily' || key === 'fontSize')
+    && (!('fontFamily' in patch) || isValidTextFontFamily(patch.fontFamily))
+    && (!('fontSize' in patch) || isValidTextFontSize(patch.fontSize))
+}
+
+/** Stores per-range font overrides as semantic mark attributes. */
+export const TextStyle = Mark.create({
+  name: 'textStyle',
+  inclusive: false,
+
+  addAttributes() {
+    return {
+      fontFamily: { default: null, rendered: false },
+      fontSize: { default: null, rendered: false },
+    }
+  },
+
+  parseHTML() {
+    return []
+  },
+
+  renderHTML({ mark, HTMLAttributes }) {
+    const styles = []
+    if (mark.attrs.fontFamily) styles.push(`font-family: "${escapeCssString(mark.attrs.fontFamily)}"`)
+    if (mark.attrs.fontSize) styles.push(`font-size: ${mark.attrs.fontSize}px`)
+    return ['span', mergeAttributes(HTMLAttributes, { style: styles.join('; ') }), 0]
+  },
+
+  addCommands() {
+    return {
+      setTextStyle: patch => ({ state, tr, dispatch }) => {
+        if (!validTextStylePatch(patch)) return false
+        const markType = state.schema.marks.textStyle
+        if (!markType) return false
+        const { from, to, empty } = state.selection
+
+        if (empty) {
+          const currentMark = (state.storedMarks || state.selection.$from.marks())
+            .find(mark => mark.type === markType)
+          const nextMark = markType.create({ ...currentMark?.attrs, ...patch })
+          dispatch?.(tr.addStoredMark(nextMark))
+          return true
+        }
+
+        const ranges = []
+        state.doc.nodesBetween(from, to, (node, position) => {
+          if (!node.isText) return
+          const start = Math.max(from, position)
+          const end = Math.min(to, position + node.nodeSize)
+          if (start >= end) return
+          const currentMark = node.marks.find(mark => mark.type === markType)
+          ranges.push({ from: start, to: end, attrs: currentMark?.attrs || {} })
+        })
+        if (!ranges.length) return false
+
+        ranges.forEach(range => {
+          tr.removeMark(range.from, range.to, markType)
+          tr.addMark(range.from, range.to, markType.create({ ...range.attrs, ...patch }))
+        })
+        dispatch?.(tr.scrollIntoView())
+        return true
+      },
+    }
   },
 })
 

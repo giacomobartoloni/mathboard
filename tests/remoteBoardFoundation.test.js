@@ -131,6 +131,41 @@ test('document commands preserve identity, z-order, format and atomic batch sema
   assert.throws(() => executeDocumentCommand(source, command('measure')), { code: 'unsupported_board_method' })
 })
 
+test('remote document commands retain per-range text style and keep its plain projection current', () => {
+  const source = createEmptyBoardDocument('Rich text')
+  const textDocument = {
+    version: 1,
+    document: { type: 'doc', content: [{ type: 'paragraph', content: [
+      { type: 'text', text: 'Remote ' },
+      { type: 'text', text: 'large', marks: [
+        { type: 'textStyle', attrs: { fontFamily: 'serif', fontSize: 48 } },
+      ] },
+    ] }] },
+  }
+  const created = executeDocumentCommand(source, create({ type: 'text', textDocument }))
+  assert.equal(created.result.text, 'Remote large')
+  assert.deepEqual(created.result.textDocument, textDocument)
+
+  const updatedDocument = {
+    version: 1,
+    document: { type: 'doc', content: [{ type: 'paragraph', content: [
+      { type: 'text', text: 'Remote ' },
+      { type: 'text', text: 'XL', marks: [
+        { type: 'textStyle', attrs: { fontFamily: 'monospace', fontSize: 64 } },
+      ] },
+    ] }] },
+  }
+  const updated = executeDocumentCommand(created.document, update(created.result.id, { textDocument: updatedDocument }))
+  assert.equal(updated.result.text, 'Remote XL')
+  assert.deepEqual(updated.result.textDocument, updatedDocument)
+
+  const replaced = executeDocumentCommand(updated.document, update(created.result.id, { text: 'Plain replacement' }))
+  assert.equal(replaced.result.text, 'Plain replacement')
+  assert.deepEqual(replaced.result.textDocument.document.content[0].content[0], {
+    type: 'text', text: 'Plain replacement',
+  })
+})
+
 test('FIXED text creation preserves explicit null fill while omitted paint keeps the black default', async () => {
   const source = createEmptyBoardDocument('Explicit no-paint')
   const spec = { type: 'text', text: 'No fill', fill: null, mathboardInkMode: 'fixed' }

@@ -25,6 +25,8 @@ export const RICH_TEXT_DEFAULT_WIDTH = 480
 const BLOCK_TYPES = new Set(['paragraph', 'heading', 'bulletList', 'orderedList', 'blockMath'])
 const INLINE_TYPES = new Set(['text', 'hardBreak', 'inlineMath', 'literalDollar'])
 const MARK_TYPES = new Set(['bold', 'italic', 'underline'])
+const TEXT_STYLE_MARK = 'textStyle'
+const TEXT_STYLE_KEYS = ['fontFamily', 'fontSize']
 
 function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -38,6 +40,34 @@ function invalid(path) {
   throw new Error(`Invalid text document at ${path}.`)
 }
 
+export function isValidTextFontFamily(value) {
+  if (typeof value !== 'string' || !value.trim() || value.length > 128) return false
+  return !Array.from(value).some(character => {
+    const code = character.codePointAt(0)
+    return code <= 31 || code === 127
+  })
+}
+
+export function isValidTextFontSize(value) {
+  return Number.isFinite(value) && value > 0 && value <= 100_000
+}
+
+function validateMarks(marks, path) {
+  if (!Array.isArray(marks)) invalid(path)
+  marks.forEach((mark, index) => {
+    const markPath = `${path}[${index}]`
+    if (mark?.type === TEXT_STYLE_MARK) {
+      if (!hasOnlyKeys(mark, ['type', 'attrs']) || !isRecord(mark.attrs)
+        || !hasOnlyKeys(mark.attrs, TEXT_STYLE_KEYS)
+        || Object.keys(mark.attrs).length === 0) invalid(markPath)
+      if ('fontFamily' in mark.attrs && !isValidTextFontFamily(mark.attrs.fontFamily)) invalid(`${markPath}.attrs.fontFamily`)
+      if ('fontSize' in mark.attrs && !isValidTextFontSize(mark.attrs.fontSize)) invalid(`${markPath}.attrs.fontSize`)
+      return
+    }
+    if (!hasOnlyKeys(mark, ['type']) || !MARK_TYPES.has(mark.type)) invalid(markPath)
+  })
+}
+
 function validateInline(node, path, state) {
   if (!isRecord(node) || !INLINE_TYPES.has(node.type)) invalid(path)
   state.nodes += 1
@@ -47,10 +77,7 @@ function validateInline(node, path, state) {
     if (!hasOnlyKeys(node, ['type', 'text', 'marks']) || typeof node.text !== 'string') invalid(path)
     state.length += node.text.length
     if (node.marks !== undefined) {
-      if (!Array.isArray(node.marks)) invalid(`${path}.marks`)
-      node.marks.forEach((mark, index) => {
-        if (!hasOnlyKeys(mark, ['type']) || !MARK_TYPES.has(mark.type)) invalid(`${path}.marks[${index}]`)
-      })
+      validateMarks(node.marks, `${path}.marks`)
     }
     return
   }
@@ -58,10 +85,7 @@ function validateInline(node, path, state) {
   if (node.type === 'literalDollar') {
     if (!hasOnlyKeys(node, ['type', 'marks'])) invalid(path)
     if (node.marks !== undefined) {
-      if (!Array.isArray(node.marks)) invalid(`${path}.marks`)
-      node.marks.forEach((mark, index) => {
-        if (!hasOnlyKeys(mark, ['type']) || !MARK_TYPES.has(mark.type)) invalid(`${path}.marks[${index}]`)
-      })
+      validateMarks(node.marks, `${path}.marks`)
     }
     state.length += 1
     return
@@ -201,9 +225,14 @@ function textNodeSource(node) {
 }
 
 function formattedMarks(node) {
-  return (node.marks || [])
-    .filter(mark => MARK_TYPES.has(mark.type))
-    .map(mark => ({ type: mark.type }))
+  return (node.marks || []).flatMap((mark) => {
+    if (MARK_TYPES.has(mark.type)) return [{ type: mark.type }]
+    if (mark.type !== TEXT_STYLE_MARK) return []
+    const attrs = Object.fromEntries(TEXT_STYLE_KEYS
+      .filter(key => mark.attrs?.[key] !== null && mark.attrs?.[key] !== undefined)
+      .map(key => [key, mark.attrs[key]]))
+    return Object.keys(attrs).length ? [{ type: TEXT_STYLE_MARK, attrs }] : []
+  })
 }
 
 function convertInlineNode(node) {
@@ -296,6 +325,10 @@ export function textDocumentFromEditorDocument(editorDocument) {
 }
 
 function editorInline(node) {
+  const marks = (node.marks || []).map(mark => ({
+    type: mark.type,
+    ...(mark.type === TEXT_STYLE_MARK ? { attrs: { ...mark.attrs } } : {}),
+  }))
   if (node.type === 'inlineMath') {
     return { type: 'text', text: `$${node.latex}$`, marks: [{ type: 'latexSource' }] }
   }
@@ -303,11 +336,11 @@ function editorInline(node) {
     return {
       type: 'text',
       text: '$',
-      marks: [{ type: 'literalDollar' }, ...(node.marks || []).map(mark => ({ type: mark.type }))],
+      marks: [{ type: 'literalDollar' }, ...marks],
     }
   }
   if (node.type === 'text') {
-    return { type: 'text', text: node.text, ...(node.marks?.length ? { marks: node.marks.map(mark => ({ type: mark.type })) } : {}) }
+    return { type: 'text', text: node.text, ...(marks.length ? { marks } : {}) }
   }
   if (node.type === 'hardBreak') return { type: 'hardBreak' }
   return null

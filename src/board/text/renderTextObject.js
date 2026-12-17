@@ -55,8 +55,11 @@ function makeText(text, style, position = { x: 0, y: 0 }) {
 
 function withMarks(base, marks = []) {
   const active = new Set(marks.map(mark => mark.type))
+  const textStyle = marks.find(mark => mark.type === 'textStyle')?.attrs || {}
   return {
     ...base,
+    ...(textStyle.fontFamily ? { fontFamily: textStyle.fontFamily } : {}),
+    ...(textStyle.fontSize ? { fontSize: textStyle.fontSize } : {}),
     fontWeight: active.has('bold') ? 700 : base.fontWeight,
     fontStyle: active.has('italic') ? 'italic' : base.fontStyle,
     underline: active.has('underline') || base.underline,
@@ -372,7 +375,7 @@ export async function renderTextObject(node, { buildFormula } = {}) {
     top: node.top ?? 0,
     originX: node.originX || 'left',
     originY: node.originY || 'top',
-    text: node.text ?? textDocumentToPlainText(textDocument),
+    text: textDocumentToPlainText(textDocument),
     textDocument,
     textLayoutWidth: width,
     fontSize: style.fontSize,

@@ -13,6 +13,11 @@ import { hasPaint } from '../objects/shapeInk.js'
 import { assertPublicPlotCreates } from './plotPublicContract.js'
 import { PLOT_KEYS, plotSemanticProps } from '../../plots/plotSpec.js'
 import { boardDocumentVersionForObjects, validateBoardDocument } from '../persistence/schema.js'
+import {
+  legacyTextToEditorDocument,
+  textDocumentFromEditorDocument,
+  textDocumentToPlainText,
+} from '../text/document.js'
 
 const TYPES = new Set(['rect', 'text', 'formula', 'plot'])
 const METHODS = new Set(['observe', 'create', 'createMany', 'update', 'delete'])
@@ -63,7 +68,7 @@ const POSITION = ['left', 'top', 'opacity']
 const CREATE_COMMON = ['type', 'id', ...POSITION, 'originX', 'originY']
 const TYPE_FIELDS = {
   rect: ['width', 'height', 'rx', 'ry', 'fill', 'stroke', 'strokeWidth', 'mathboardInkMode'],
-  text: ['text', 'fontSize', 'fontFamily', 'width', 'fill', 'mathboardInkMode'],
+  text: ['text', 'textDocument', 'fontSize', 'fontFamily', 'width', 'fill', 'mathboardInkMode'],
   formula: ['latex', 'fill', 'stroke', 'mathboardInkMode'],
   plot: PLOT_KEYS,
 }
@@ -93,6 +98,7 @@ function createNode(spec) {
   node.id = createMathBoardObjectId()
   node.left = node.left ?? 0
   node.top = node.top ?? 0
+  if (node.type === 'text' && node.textDocument) node.text = textDocumentToPlainText(node.textDocument)
   if (node.type === 'plot') Object.assign(node, plotSemanticProps(node))
   // Retain a deterministic light-board source paint; standalone AUTO ink is recolored on load.
   if (node.type !== 'plot') {
@@ -121,6 +127,12 @@ function updateNode(node, patch) {
   validateBounds(patch)
   const normalized = normalizeUpdatePaint(structuredClone(patch), node.type)
   const merged = { ...node, ...normalized }
+  if (node.type === 'text') {
+    if (patch.textDocument) merged.text = textDocumentToPlainText(patch.textDocument)
+    else if (node.textDocument && typeof patch.text === 'string') {
+      merged.textDocument = textDocumentFromEditorDocument(legacyTextToEditorDocument(patch.text))
+    }
+  }
   if (merged.type === 'plot') {
     validateCreateSpec(merged)
     Object.assign(merged, plotSemanticProps(merged))

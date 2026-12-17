@@ -765,6 +765,13 @@ export default {
     },
     async onTextStyle(patch) {
       if (this.textEditor.visible) {
+        const editor = this.$refs.richTextEditor;
+        const inlineStyleKeys = Object.keys(patch);
+        if (inlineStyleKeys.length > 0
+          && inlineStyleKeys.every(key => ['fontFamily', 'fontSize'].includes(key))
+          && editor?.hasTextSelection()) {
+          return editor.setTextStyle(patch);
+        }
         const style = { ...this.textEditor.style, ...patch };
         if ('fill' in patch && !patch.fill) style.fill = this.boardThemeConfig.defaultInk;
         this.textEditor.style = style;

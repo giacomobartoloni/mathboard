@@ -88,7 +88,8 @@ export function validateCreateSpec(spec, ancestors = new Set()) {
     })) invalid(C.INVALID_SPEC)
   }
   if (!hasValidShapeGeometry(spec)) invalid(C.INVALID_SPEC)
-  if (spec.type === 'text' && (typeof spec.text !== 'string'
+  if (spec.type === 'text' && ((typeof spec.text !== 'string' && spec.textDocument === undefined)
+    || ('text' in spec && typeof spec.text !== 'string')
     || ('width' in spec && (!Number.isFinite(spec.width) || spec.width <= 0)))) invalid(C.INVALID_SPEC)
   if (spec.type === 'text' && spec.textDocument !== undefined) {
     try { validateTextDocument(spec.textDocument) } catch { invalid(C.INVALID_SPEC) }

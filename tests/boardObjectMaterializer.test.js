@@ -4,6 +4,7 @@ import { Path, Rect, IText, Textbox, Group } from 'fabric'
 import { installFabricDomStub } from './helpers/fabric-dom-stub.js'
 import { materializeBoardObject, materializeBoardObjects } from '../src/board/objects/materialize.js'
 import { readSemanticBoardObject } from '../src/board/objects/serialize.js'
+import { validateCreateSpec } from '../src/board/objects/validateCreateSpec.js'
 
 installFabricDomStub()
 
@@ -105,4 +106,39 @@ test('text without width remains editable IText with the UI font; explicit width
   assert.equal(readSemanticBoardObject(wrapped).width, 100)
   plain.dispose()
   wrapped.dispose()
+})
+
+test('structured text can be created without a plain-text field and renders per-range styles', async () => {
+  const spec = {
+    type: 'text',
+    left: 10,
+    top: 20,
+    fontSize: 24,
+    fontFamily: 'Arial',
+    textDocument: {
+      version: 1,
+      document: {
+        type: 'doc',
+        content: [{ type: 'paragraph', content: [
+          { type: 'text', text: 'Default ' },
+          { type: 'text', text: 'large serif', marks: [
+            { type: 'textStyle', attrs: { fontFamily: 'serif', fontSize: 48 } },
+          ] },
+        ] }],
+      },
+    },
+  }
+  assert.doesNotThrow(() => validateCreateSpec(spec))
+
+  const object = await materializeBoardObject(spec, { buildFormula: async () => null })
+  const [plain, styled] = object.getObjects()
+  assert.equal(object.text, 'Default large serif')
+  assert.equal(plain.text, 'Default ')
+  assert.equal(plain.fontFamily, 'Arial')
+  assert.equal(plain.fontSize, 24)
+  assert.equal(styled.text, 'large serif')
+  assert.equal(styled.fontFamily, 'serif')
+  assert.equal(styled.fontSize, 48)
+  assert.deepEqual(object.textDocument, spec.textDocument)
+  object.dispose()
 })

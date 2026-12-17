@@ -22,6 +22,8 @@ import assert from 'node:assert/strict'
 import {
   textDocumentFromEditorDocument,
   textDocumentToPlainText,
+  textDocumentToEditorDocument,
+  validateTextDocument,
 } from '../src/board/text/document.js'
 
 test('empty ProseMirror paragraphs convert to an empty text document', () => {
@@ -38,4 +40,47 @@ test('empty ProseMirror paragraphs convert to an empty text document', () => {
     },
   })
   assert.equal(textDocumentToPlainText(document), '')
+})
+
+test('per-range font family and size marks round-trip through the saved text document', () => {
+  const editorDocument = {
+    type: 'doc',
+    content: [{
+      type: 'paragraph',
+      content: [
+        { type: 'text', text: 'Default ' },
+        { type: 'text', text: 'large serif', marks: [
+          { type: 'bold' },
+          { type: 'textStyle', attrs: { fontFamily: 'serif', fontSize: 48 } },
+        ] },
+      ],
+    }],
+  }
+
+  const document = textDocumentFromEditorDocument(editorDocument)
+  assert.deepEqual(document.document.content[0].content[1].marks, [
+    { type: 'bold' },
+    { type: 'textStyle', attrs: { fontFamily: 'serif', fontSize: 48 } },
+  ])
+  assert.deepEqual(textDocumentToEditorDocument(document).content[0].content[1], editorDocument.content[0].content[1])
+  assert.equal(textDocumentToPlainText(document), 'Default large serif')
+})
+
+test('text style marks only accept bounded font attributes', () => {
+  const documentWith = attrs => ({
+    version: 1,
+    document: {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{
+        type: 'text', text: 'Styled', marks: [{ type: 'textStyle', attrs }],
+      }] }],
+    },
+  })
+
+  assert.doesNotThrow(() => validateTextDocument(documentWith({ fontFamily: 'serif', fontSize: 48 })))
+  assert.throws(() => validateTextDocument(documentWith({ fontFamily: '' })), /Invalid text document/)
+  assert.throws(() => validateTextDocument(documentWith({ fontFamily: 'a'.repeat(129) })), /Invalid text document/)
+  assert.throws(() => validateTextDocument(documentWith({ fontSize: 0 })), /Invalid text document/)
+  assert.throws(() => validateTextDocument(documentWith({ fontSize: 100001 })), /Invalid text document/)
+  assert.throws(() => validateTextDocument(documentWith({ color: 'red' })), /Invalid text document/)
 })

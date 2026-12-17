@@ -299,14 +299,24 @@ export default {
     const isCreatingText = ref(false)
     const textEditorState = ref({ open: false, creating: false, style: null,
       formatState: { bold: false, italic: false, underline: false } })
-    const textStyle = computed(() => textEditorState.value.open
-      ? textEditorState.value.style
-      : selectedTool.value === 'font' ? newTextStyle.value : selectedTextStyle.value)
+    const textStyle = computed(() => {
+      if (!textEditorState.value.open) {
+        return selectedTool.value === 'font' ? newTextStyle.value : selectedTextStyle.value
+      }
+      const style = textEditorState.value.style
+      const format = textEditorState.value.formatState
+      if (!format.hasTextSelection) return style
+      return {
+        ...style,
+        fontFamily: format.fontFamilyMixed ? null : format.fontFamily,
+        fontSize: format.fontSizeMixed ? null : format.fontSize,
+      }
+    })
     const formatState = computed(() => textEditorState.value.open
       ? textEditorState.value.formatState : newTextMarks.value)
     const onTextEditorState = (state) => { textEditorState.value = state }
     const onTextStyle = (patch) => {
-      if (selectedTool.value === 'font') {
+      if (selectedTool.value === 'font' && !textEditorState.value.open) {
         newTextStyle.value = { ...newTextStyle.value, ...patch }
       }
       if (textEditorState.value.open || selectedTool.value !== 'font') {

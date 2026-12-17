@@ -29,7 +29,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 import { markRaw } from 'vue'
 import { Editor, EditorContent } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
-import { LaTeXSource, LiteralDollar, MathBoardMarkdownShortcuts } from '../board/text/editorExtensions.js'
+import { LaTeXSource, LiteralDollar, MathBoardMarkdownShortcuts, TextStyle } from '../board/text/editorExtensions.js'
 
 export default {
   name: 'RichTextEditor',
@@ -79,7 +79,7 @@ export default {
         listKeymap: false,
         strike: false,
         trailingNode: false,
-      }), LaTeXSource, LiteralDollar, MathBoardMarkdownShortcuts],
+      }), LaTeXSource, LiteralDollar, TextStyle, MathBoardMarkdownShortcuts],
       enableInputRules: [MathBoardMarkdownShortcuts],
       enablePasteRules: false,
       editorProps: {
@@ -118,11 +118,51 @@ export default {
     },
     emitFormatState() {
       if (!this.editor) return
+      const styleState = this.textStyleSelectionState()
       this.$emit('format-state', {
         bold: this.editor.isActive('bold'),
         italic: this.editor.isActive('italic'),
         underline: this.editor.isActive('underline'),
+        ...styleState,
       })
+    },
+    textStyleSelectionState() {
+      if (!this.editor) return { hasTextSelection: false }
+      const { state } = this.editor
+      const { from, to, empty } = state.selection
+      const selectedValues = { fontFamily: new Set(), fontSize: new Set() }
+      let hasTextSelection = false
+      if (!empty) {
+        state.doc.nodesBetween(from, to, (node) => {
+          if (!node.isText) return
+          hasTextSelection = true
+          const mark = node.marks.find(item => item.type.name === 'textStyle')
+          selectedValues.fontFamily.add(mark?.attrs.fontFamily || this.baseStyle.fontFamily || 'Arial')
+          selectedValues.fontSize.add(mark?.attrs.fontSize || this.baseStyle.fontSize || 32)
+        })
+      }
+      if (!hasTextSelection) {
+        const mark = (state.storedMarks || state.selection.$from.marks())
+          .find(item => item.type.name === 'textStyle')
+        selectedValues.fontFamily.add(mark?.attrs.fontFamily || this.baseStyle.fontFamily || 'Arial')
+        selectedValues.fontSize.add(mark?.attrs.fontSize || this.baseStyle.fontSize || 32)
+      }
+      const fontFamily = selectedValues.fontFamily.size === 1 ? [...selectedValues.fontFamily][0] : null
+      const fontSize = selectedValues.fontSize.size === 1 ? [...selectedValues.fontSize][0] : null
+      return {
+        hasTextSelection,
+        fontFamily,
+        fontSize,
+        fontFamilyMixed: selectedValues.fontFamily.size > 1,
+        fontSizeMixed: selectedValues.fontSize.size > 1,
+      }
+    },
+    hasTextSelection() {
+      return this.textStyleSelectionState().hasTextSelection
+    },
+    setTextStyle(patch) {
+      if (!this.editor || !this.hasTextSelection()) return false
+      return this.editor.chain().focus().setTextStyle(patch).run()
     },
     toggleMark(name) {
       if (!this.editor) return false

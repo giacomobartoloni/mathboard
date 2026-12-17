@@ -57,6 +57,77 @@ test('text font and size controls produce history-safe semantic text updates', a
   await expect.poll(readText).toMatchObject(styled);
 });
 
+test('font and size controls style only the selected text range', async ({ page }) => {
+  await gotoBoard(page);
+  await selectTool(page, 'Text');
+  await clickOnCanvas(page, { x: 340, y: 300 });
+  const editor = getTextEditor(page);
+  await expect(editor).toBeAttached();
+  await editor.fill('Plain styled');
+  await editor.evaluate(element => {
+    const text = element.querySelector('p').firstChild;
+    const start = text.textContent.indexOf('styled');
+    const range = document.createRange();
+    range.setStart(text, start);
+    range.setEnd(text, start + 'styled'.length);
+    const selection = element.ownerDocument.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await expect.poll(() => editor.evaluate(element => element.ownerDocument.getSelection().toString())).toBe('styled');
+
+  const formatting = page.getByRole('group', { name: 'Text formatting' });
+  await formatting.getByRole('button', { name: 'Serif', exact: true }).click();
+  await expect(formatting.getByRole('button', { name: 'Serif', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await formatting.getByRole('button', { name: 'XL (64 px)' }).click();
+  await expect(formatting.getByRole('button', { name: 'XL (64 px)' })).toHaveAttribute('aria-pressed', 'true');
+
+  await editor.evaluate(element => {
+    const textNodes = [];
+    const walker = document.createTreeWalker(element.querySelector('p'), NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) textNodes.push(walker.currentNode);
+    const range = document.createRange();
+    range.setStart(textNodes[0], 0);
+    range.setEnd(textNodes.at(-1), textNodes.at(-1).textContent.length);
+    const selection = element.ownerDocument.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await expect.poll(() => editor.evaluate(element => element.ownerDocument.getSelection().toString())).toBe('Plain styled');
+  await expect(formatting.getByText('Mixed', { exact: true })).toHaveCount(2);
+  await formatting.getByRole('button', { name: 'Mono', exact: true }).click();
+  await formatting.getByRole('button', { name: 'Done', exact: true }).click();
+
+  await waitForState(page, current => current.objects.some(object => object.text === 'Plain styled'));
+  const object = await page.evaluate(() => window.__MATHBOARD_E2E__.observeBoard().objects
+    .find(item => item.text === 'Plain styled'));
+  const nodes = object.textDocument.document.content[0].content
+  const styled = nodes.find(node => node.type === 'text' && node.text.includes('styled'))
+  const plain = nodes.find(node => node.type === 'text' && node.text.includes('Plain'))
+  expect(object.fontFamily).toBe('Arial')
+  expect(object.fontSize).toBe(32)
+  expect(plain.marks).toContainEqual({
+    type: 'textStyle', attrs: { fontFamily: 'monospace' },
+  })
+  expect(styled.marks).toContainEqual({
+    type: 'textStyle', attrs: { fontFamily: 'monospace', fontSize: 64 },
+  })
+
+  await page.evaluate(() => window.__MATHBOARD_E2E__.flushPersistence());
+  await page.reload();
+  await page.waitForFunction(() => window.__MATHBOARD_E2E__?.getState()?.boardId);
+  const persisted = await page.evaluate(() => window.__MATHBOARD_E2E__.observeBoard().objects
+    .find(item => item.text === 'Plain styled'));
+  expect(persisted.textDocument).toEqual(object.textDocument);
+
+  await selectTool(page, 'Select');
+  await clickOnCanvas(page, { x: persisted.left + 20, y: persisted.top + 10, clickCount: 2 });
+  const reopenedEditor = getTextEditor(page);
+  const editorHtml = await reopenedEditor.evaluate(element => element.innerHTML);
+  expect(editorHtml).toContain('font-size: 64px');
+  await page.keyboard.press('Escape');
+});
+
 for (const [width, height] of [[320, 568], [375, 667], [900, 400]]) {
   test(`text controls stay accessible at ${width}×${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });

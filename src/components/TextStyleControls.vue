@@ -24,17 +24,19 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
       <button v-for="(label, family) in fontFamilies" :key="family" type="button"
         class="font-preview" :style="{ fontFamily: family }"
         :aria-label="label" :title="label"
-        :aria-pressed="textStyle.fontFamily === family"
+        :aria-pressed="!formatState.fontFamilyMixed && textStyle.fontFamily === family"
         @click="$emit('text-style', { fontFamily: family })">Aa</button>
-      <span v-if="!Object.hasOwn(fontFamilies, textStyle.fontFamily)"
+      <span v-if="formatState.fontFamilyMixed" class="text-style-current">Mixed</span>
+      <span v-else-if="!Object.hasOwn(fontFamilies, textStyle.fontFamily)"
         class="text-style-current" :title="textStyle.fontFamily">{{ textStyle.fontFamily }}</span>
     </div>
     <div class="text-style-options" role="group" aria-label="Text font size">
       <button v-for="(size, label) in fontSizes" :key="label" type="button"
         :aria-label="`${label} (${size} px)`" :title="`${size} px`"
-        :aria-pressed="textStyle.fontSize === size"
+        :aria-pressed="!formatState.fontSizeMixed && textStyle.fontSize === size"
         @click="$emit('text-style', { fontSize: size })">{{ label }}</button>
-      <span v-if="!Object.values(fontSizes).includes(textStyle.fontSize)"
+      <span v-if="formatState.fontSizeMixed" class="text-style-current">Mixed</span>
+      <span v-else-if="!Object.values(fontSizes).includes(textStyle.fontSize)"
         class="text-style-current">{{ textStyle.fontSize }} px</span>
     </div>
     <div class="text-style-options text-mark-options" role="group" aria-label="Text styles">
