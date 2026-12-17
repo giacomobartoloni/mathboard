@@ -81,7 +81,10 @@ function keysFor(object) {
     return [...TEXT_CONTENT_KEYS, "width", "height", ...TRANSFORM_KEYS];
   }
   if (object.isType("Circle")) {
-    return ["radius", ...TRANSFORM_KEYS];
+    return ["radius", "strokeUniform", ...TRANSFORM_KEYS];
+  }
+  if (object.isType("Ellipse")) {
+    return ["width", "height", "strokeUniform", ...TRANSFORM_KEYS];
   }
   if (object.isType("Line", "Rect", "Image")) {
     // Line endpoints are not included. Setting x1/y1/x2/y2 recenters the line

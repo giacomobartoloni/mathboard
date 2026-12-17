@@ -1,0 +1,17 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "app.mathboard/mathboard",
+  "title": "MathBoard",
+  "description": "Create, edit and observe shareable interactive math boards with formulas and plots.",
+  "repository": {
+    "url": "https://github.com/giacomobartoloni/mathboard",
+    "source": "github"
+  },
+  "version": "1.17.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.mathboard.app/mcp"
+    }
+  ]
+}

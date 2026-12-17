@@ -21,6 +21,7 @@ const boardFile = (name, title) => ({
 })
 
 test('Import button opens native picker and creates an independent local board', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   const initial = await gotoBoard(page)
   await page.setViewportSize({ width: 320, height: 800 })
   await page.getByRole('button', { name: 'Open Board library' }).click()
@@ -28,22 +29,21 @@ test('Import button opens native picker and creates an independent local board',
   const plus = panel.getByRole('button', { name: 'New board' })
   const importButton = panel.getByRole('button', { name: 'Import board' })
   const search = panel.getByRole('textbox', { name: 'Find or create a board' })
-  // The sidebar slides in for 220 ms. Wait for its settled position, then
-  // measure all three controls in one browser evaluation (one layout snapshot).
-  await expect(panel).toHaveCSS('transform', 'none')
   await expect(plus).toBeVisible()
   await expect(importButton).toBeVisible()
+  await expect(importButton).toBeEnabled()
   await expect(search).toBeVisible()
-  const [plusBox, importBox, searchBox] = await panel.evaluate(element => {
-    return [
-      element.querySelector('button[aria-label="New board"]'),
-      element.querySelector('button[aria-label="Import board"]'),
-      element.querySelector('#board-library-search-input'),
-    ].map(control => {
-      const { x, width } = control.getBoundingClientRect()
-      return { x, width }
-    })
-  })
+  await expect(panel).toHaveCSS('transform', 'none')
+
+  // Sample all controls in one browser task so animation frames cannot mix coordinates.
+  const [plusBox, importBox, searchBox] = await panel.evaluate(element => [
+    'button[aria-label="New board"]',
+    'button[aria-label="Import board"]',
+    '#board-library-search-input',
+  ].map(selector => {
+    const { x, width } = element.querySelector(selector).getBoundingClientRect()
+    return { x, width }
+  }))
   expect(importBox.x).toBeGreaterThan(plusBox.x + plusBox.width)
   expect(searchBox.x).toBeGreaterThan(importBox.x + importBox.width)
   expect(searchBox.width).toBeGreaterThan(80)

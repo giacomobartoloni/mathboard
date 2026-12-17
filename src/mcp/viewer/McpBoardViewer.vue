@@ -148,7 +148,7 @@ export default {
       ignoreLateToolResult: false,
       capabilityGeneration: 0,
       resizeObserver: null,
-      panState: null,
+      activePointers: new Map(),
       destroyed: false,
     }
   },
@@ -206,6 +206,7 @@ export default {
       this.invalidateRender()
       this.fullscreenGeneration += 1
       this.pendingHostDisplayMode = ''
+      this.activePointers.clear()
       this.resizeObserver?.disconnect()
       if (typeof document !== 'undefined') document.removeEventListener('fullscreenchange', this.onFullscreenChange)
       this.host.events.removeEventListener('toolinput', this.onToolInput)
@@ -677,38 +678,60 @@ export default {
       }
       this.applyTransform()
     },
-    zoomBy(factor) {
+    zoomBy(factor, origin, destination) {
       if (!this.canvas) return
       const previous = this.zoom
       const next = Math.max(Number.EPSILON, Math.min(4, previous * factor))
-      const centerX = this.canvas.getWidth() / 2
-      const centerY = this.canvas.getHeight() / 2
-      const worldX = (centerX - (this.translateX || 0)) / previous
-      const worldY = (centerY - (this.translateY || 0)) / previous
+      const anchor = origin ?? { x: this.canvas.getWidth() / 2, y: this.canvas.getHeight() / 2 }
+      const target = destination ?? anchor
+      const worldX = (anchor.x - this.translateX) / previous
+      const worldY = (anchor.y - this.translateY) / previous
       this.zoom = next
-      this.translateX = centerX - worldX * next
-      this.translateY = centerY - worldY * next
+      this.translateX = target.x - worldX * next
+      this.translateY = target.y - worldY * next
       this.applyTransform()
     },
     resetZoom() {
       this.zoomBy(1 / this.zoom)
     },
+    pointerPosition(event) {
+      const rect = event.currentTarget.getBoundingClientRect()
+      return {
+        x: (event.clientX - rect.left) * this.canvas.getWidth() / rect.width,
+        y: (event.clientY - rect.top) * this.canvas.getHeight() / rect.height,
+        type: event.pointerType,
+      }
+    },
     startPan(event) {
-      if (!this.hasBoard || event.button !== 0) return
-      this.panState = { x: event.clientX, y: event.clientY, tx: this.translateX || 0, ty: this.translateY || 0 }
+      if (!this.hasBoard || !this.canvas || event.button !== 0 || this.activePointers.size >= 2) return
+      if (this.activePointers.size &&
+        (event.pointerType !== 'touch' || [...this.activePointers.values()][0].type !== 'touch')) return
+      this.activePointers.set(event.pointerId, this.pointerPosition(event))
       event.currentTarget.setPointerCapture?.(event.pointerId)
       event.currentTarget.classList.add('viewer__viewport--panning')
     },
     movePan(event) {
-      if (!this.panState) return
-      this.translateX = this.panState.tx + event.clientX - this.panState.x
-      this.translateY = this.panState.ty + event.clientY - this.panState.y
-      this.applyTransform()
+      const previous = this.activePointers.get(event.pointerId)
+      if (!previous || !this.canvas) return
+      const current = this.pointerPosition(event)
+      this.activePointers.set(event.pointerId, current)
+      if (this.activePointers.size === 1) {
+        this.translateX += current.x - previous.x
+        this.translateY += current.y - previous.y
+        this.applyTransform()
+        return
+      }
+
+      const other = [...this.activePointers.entries()].find(([id]) => id !== event.pointerId)[1]
+      const before = Math.hypot(previous.x - other.x, previous.y - other.y)
+      const after = Math.hypot(current.x - other.x, current.y - other.y)
+      const origin = { x: (previous.x + other.x) / 2, y: (previous.y + other.y) / 2 }
+      const destination = { x: (current.x + other.x) / 2, y: (current.y + other.y) / 2 }
+      this.zoomBy(before && after ? after / before : 1, origin, destination)
     },
     endPan(event) {
-      if (!this.panState) return
-      this.panState = null
-      event.currentTarget.classList.remove('viewer__viewport--panning')
+      if (!this.activePointers.delete(event.pointerId)) return
+      if (!this.activePointers.size) event.currentTarget.classList.remove('viewer__viewport--panning')
     },
     setTheme(themeName) {
       const normalized = normalizeBoardTheme(themeName)

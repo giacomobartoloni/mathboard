@@ -25,4 +25,6 @@ yarn-error.log*
 *.njsproj
 *.sln
 *.sw?
+key.pem
 
+.impeccable/

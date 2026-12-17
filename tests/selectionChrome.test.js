@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { ActiveSelection, Circle, Ellipse, Group, Line, Rect } from 'fabric'
 import {
   applySelectionObjectChrome,
   selectionChromeForBoard,
@@ -175,4 +176,23 @@ test('applySelectionObjectChrome preserves padding recursively', () => {
   assert.equal(formula.padding, 12)
   assert.equal(stampRoot.borderColor, patch.borderColor)
   assert.equal(formula.borderColor, patch.borderColor)
+})
+
+test('only planar Fabric shapes expose side resize handles', () => {
+  const cases = [
+    [new Rect(), true],
+    [new Circle(), true],
+    [new Ellipse(), true],
+    [new Line(), false],
+    [new Group(), false],
+    [new ActiveSelection(), false],
+  ]
+  const chrome = selectionObjectChromeForBoard('light')
+
+  for (const [object, visible] of cases) {
+    applySelectionObjectChrome(object, chrome)
+    for (const key of ['mt', 'mr', 'mb', 'ml']) {
+      assert.equal(object.isControlVisible(key), visible, `${object.type}.${key}`)
+    }
+  }
 })

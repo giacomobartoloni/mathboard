@@ -20,16 +20,16 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 import { test, expect } from '@playwright/test';
 import { gotoBoard } from './fixtures.js';
 import { selectShape, clickUndo, clickRedo } from './helpers/board.js';
-import { clickOnCanvas, dragOnCanvas, getBoardState, waitForState } from './helpers/canvas.js';
+import { canvasBox, clickOnCanvas, dragOnCanvas, getBoardState, waitForState } from './helpers/canvas.js';
 
-test('Shapes popup uses equal-sized buttons for Rectangle, Circle, Line and Arrow', async ({ page }) => {
+test('Shapes popup uses equal-sized buttons for all shape tools', async ({ page }) => {
   await gotoBoard(page);
   await page.getByRole('button', { name: 'Shapes', exact: true }).click();
   const submenu = page.getByRole('group', { name: 'Shape options' });
   await expect(submenu).toBeVisible();
   await expect(submenu.getByRole('button', { name: 'Arrow', exact: true })
     .locator('svg.fa-arrow-right')).toBeVisible();
-  const names = ['Rectangle', 'Circle', 'Line', 'Arrow'];
+  const names = ['Rectangle', 'Ellipse', 'Line', 'Arrow'];
   const boxes = await Promise.all(names.map((name) => submenu.getByRole('button', {
     name, exact: true,
   }).boundingBox()));
@@ -40,10 +40,25 @@ test('Shapes popup uses equal-sized buttons for Rectangle, Circle, Line and Arro
   }
 });
 
-test('UI Arrow creates an editable semantic arrow and can Undo/Redo', async ({ page }) => {
+test('UI Arrow previews its head and creates an editable arrow with Undo/Redo', async ({ page }) => {
   await gotoBoard(page);
   await selectShape(page, 'Arrow');
-  await dragOnCanvas(page, { x1: 320, y1: 180, x2: 480, y2: 240 });
+  const box = await canvasBox(page);
+  const readHeadPixel = () => page.locator('canvas.lower-canvas').evaluate(canvas => {
+    const { width, height } = canvas.getBoundingClientRect();
+    // This point is inside the head and off the horizontal shaft.
+    const x = Math.round(467 * canvas.width / width);
+    const y = Math.round(184 * canvas.height / height);
+    return Array.from(canvas.getContext('2d').getImageData(x, y, 1, 1).data);
+  });
+  const background = await readHeadPixel();
+  const before = await getBoardState(page);
+  await page.mouse.move(box.x + 320, box.y + 180);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 480, box.y + 180);
+  await expect.poll(readHeadPixel).not.toEqual(background);
+  expect((await getBoardState(page)).history).toEqual(before.history);
+  await page.mouse.up();
   await waitForState(page, s => s.objects.length === 1);
   let scene = await page.evaluate(() => window.__MATHBOARD_E2E__.observeBoard());
   expect(scene.objects[0].type).toBe('arrow');

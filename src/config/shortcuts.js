@@ -45,7 +45,7 @@ export function getToolShortcutHint(toolId) {
 /** Plain keys that select a shape and activate the shapes tool. Line uses id `arrow`. */
 export const SHAPE_SHORTCUTS = {
   r: 'rectangle',
-  c: 'circle',
+  c: 'ellipse',
   l: 'arrow',
 }
 
@@ -193,7 +193,7 @@ export const SHORTCUT_HELP = [
       { id: 'graph', label: 'Graph', keys: 'G' },
       { id: 'shapes', label: 'Shapes', keys: 'S' },
       { id: 'rectangle', label: 'Rectangle', keys: 'R' },
-      { id: 'circle', label: 'Circle', keys: 'C' },
+      { id: 'ellipse', label: 'Ellipse', keys: 'C' },
       { id: 'line', label: 'Line', keys: 'L' },
     ],
   },

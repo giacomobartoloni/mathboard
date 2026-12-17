@@ -181,7 +181,7 @@ test('select all is ctrl or meta plus a', () => {
 test('plain shape keys map to shape ids', () => {
   assert.equal(isPlainShapeKey({ key: 'r' }), 'rectangle')
   assert.equal(isPlainShapeKey({ key: 'R' }), 'rectangle')
-  assert.equal(isPlainShapeKey({ key: 'c' }), 'circle')
+  assert.equal(isPlainShapeKey({ key: 'c' }), 'ellipse')
   assert.equal(isPlainShapeKey({ key: 'l' }), 'arrow')
   assert.equal(isPlainShapeKey({ key: 'r', shiftKey: true }), null)
   assert.equal(isPlainShapeKey({ key: 'r', ctrlKey: true }), null)

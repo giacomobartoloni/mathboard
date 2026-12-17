@@ -36,6 +36,7 @@ function fixture() {
   writeFileSync(join(root, 'package-lock.json'), '{"name":"mathboard","version":"1.14.0","packages":{"":{"name":"mathboard","version":"1.14.0"},"node_modules/example":{"version":"1.14.0"}}}\n')
   writeFileSync(join(root, 'src-tauri/Cargo.toml'), '[package]\nname = "mathboard"\nversion = "1.14.0"\n')
   writeFileSync(join(root, 'src-tauri/Cargo.lock'), '[[package]]\nname = "mathboard"\nversion = "1.14.0"\n\n[[package]]\nname = "other"\nversion = "1.14.0"\n')
+  writeFileSync(join(root, 'remote-mcp-server.json'), '{"name":"app.mathboard/mathboard","version":"1.14.0","remotes":[]}\n')
   return root
 }
 
@@ -44,16 +45,16 @@ function run(root, ...args) {
 }
 
 function contents(root) {
-  return ['package.json', 'package-lock.json', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock']
+  return ['package.json', 'package-lock.json', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', 'remote-mcp-server.json']
     .map(path => readFileSync(join(root, path), 'utf8'))
 }
 
-test('sets both npm and Cargo root versions without changing dependency versions', () => {
+test('sets npm, Cargo and MCP Registry root versions without changing dependency versions', () => {
   const root = fixture()
   try {
     const result = run(root, '1.15.0')
     assert.equal(result.status, 0, result.stderr)
-    const [npm, lock, manifest, cargoLock] = contents(root)
+    const [npm, lock, manifest, cargoLock, mcpServer] = contents(root)
     assert.equal(JSON.parse(npm).version, '1.15.0')
     assert.equal(JSON.parse(lock).version, '1.15.0')
     assert.equal(JSON.parse(lock).packages[''].version, '1.15.0')
@@ -61,6 +62,8 @@ test('sets both npm and Cargo root versions without changing dependency versions
     assert.match(manifest, /^version = "1.15.0"$/m)
     assert.match(cargoLock, /name = "mathboard"\nversion = "1.15.0"/)
     assert.match(cargoLock, /name = "other"\nversion = "1.14.0"/)
+    assert.equal(JSON.parse(mcpServer).version, '1.15.0')
+    assert.equal(JSON.parse(mcpServer).name, 'app.mathboard/mathboard')
     const snapshot = contents(root)
     assert.equal(run(root, '1.15.0').status, 0)
     assert.deepEqual(contents(root), snapshot)
@@ -78,6 +81,20 @@ test('rejects invalid versions without changing any files', () => {
       assert.deepEqual(contents(root), before)
     }
     assert.equal(run(root).status, 2)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('refuses when the MCP Registry record is out of sync', () => {
+  const root = fixture()
+  try {
+    writeFileSync(join(root, 'remote-mcp-server.json'), '{"name":"app.mathboard/mathboard","version":"1.13.0","remotes":[]}\n')
+    const before = contents(root)
+    const result = run(root, '1.15.0')
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /inconsistent/)
+    assert.deepEqual(contents(root), before)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

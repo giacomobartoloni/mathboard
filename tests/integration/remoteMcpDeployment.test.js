@@ -70,6 +70,22 @@ async function deploymentFetch(worker, token, input, init) {
   return response
 }
 
+async function assertGlamaVerification(worker, origin) {
+  const endpoint = origin + '/mcp/.well-known/glama.json'
+  for (const headers of [{}, { Origin: 'https://other.example', Authorization: 'Bearer invalid' }]) {
+    const response = await worker.fetch(endpoint, { headers, redirect: 'manual' })
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('Content-Type'), 'application/json')
+    assert.equal(response.headers.get('Location'), null)
+    assert.deepEqual(await response.json(), {
+      $schema: 'https://glama.ai/mcp/schemas/connector.json',
+      claim: 'glama_claim_frXqH-WYpb-xTAud4wHtoHj3UkTKNkX4',
+    })
+  }
+  assert.equal((await worker.fetch(endpoint, { method: 'POST' })).status, 404)
+  assert.equal((await worker.fetch(endpoint + '.other')).status, 404)
+}
+
 test('the production MCP configuration enables anonymous admission with isolated Previews', async () => {
   const config = JSON.parse(await readFile(candidateConfig, 'utf8'))
   assert.equal(config.main, 'worker/mcp.js')
@@ -120,6 +136,7 @@ test('the enabled production configuration serves only the intended MCP surface 
   assert.equal(config.r2_buckets[0].remote ?? false, false)
   await withWorker(candidateConfig, async worker => {
     const origin = config.vars.MCP_SERVER_ORIGIN
+    await assertGlamaVerification(worker, origin)
     const viewer = await worker.fetch(origin + '/mcp/viewer.html')
     assert.equal(viewer.status, 200)
     assert.equal(viewer.headers.get('Access-Control-Allow-Origin'), '*')
@@ -157,6 +174,7 @@ test('the MCP kill switch blocks protocol and viewer assets in local workerd', a
 
   await withWorker(disabledConfig, async worker => {
     const origin = config.vars.MCP_SERVER_ORIGIN
+    await assertGlamaVerification(worker, origin)
     const html = await readFile(new URL('../../dist-mcp/mcp/viewer.html', import.meta.url), 'utf8')
     const modulePath = /src="\.\.(\/assets\/[^"]+\.js)"/.exec(html)?.[1]
     assert.ok(modulePath)
@@ -197,6 +215,7 @@ for (const deployment of [
     assert.equal(Boolean(token), !anonymous)
     const endpoint = mcpOrigin + '/mcp'
     await withWorker(deployment.config, async worker => {
+      await assertGlamaVerification(worker, mcpOrigin)
       const missing = await worker.fetch(endpoint, { method: 'POST' })
       assert.equal(missing.headers.get('Access-Control-Allow-Origin'), null)
       if (anonymous) {

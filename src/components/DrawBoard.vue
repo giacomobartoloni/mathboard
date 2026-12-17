@@ -88,6 +88,7 @@ import { SelectionMutations } from "../board/interactions/SelectionMutations.js"
 import { ShapeGesture } from "../board/interactions/ShapeGesture.js";
 import { TextInsertionSession } from "../board/interactions/TextInsertionSession.js";
 import { PanGesture } from "../board/interactions/PanGesture.js";
+import { TouchNavigation } from "../board/interactions/TouchNavigation.js";
 import { createBoardOperationAnalytics } from "../board/analytics/BoardOperationAnalytics.js";
 import {
   trackEvent,
@@ -202,6 +203,7 @@ export default {
     this._geometryEditing = null;
     this._shapeGesture = null;
     this._panGesture = null;
+    this._touchNavigation = null;
     this._textInsertion = null;
     this._wasSidebarPinned = false;
     // Services stay off data() so they are not reactive proxies.
@@ -348,7 +350,7 @@ export default {
     /** Immutable, read-only interaction flags for the local visual capture bridge. */
     readInteractionState() {
       return {
-        pan: Boolean(this._panGesture?.isActive()),
+        pan: Boolean(this._panGesture?.isActive() || this._touchNavigation?.isActive()),
         shape: Boolean(this._shapeGesture?.isActive()),
         pencil: Boolean(this._pencilGesture),
         transform: Boolean(this._pendingTransform),
@@ -549,7 +551,8 @@ export default {
       this.canvas.requestRenderAll();
     },
     _panelAllowed() {
-      if (this.selectionPanelSuspended || this._selectionGesture || this._panGesture?.isActive()) return false;
+      if (this.selectionPanelSuspended || this._selectionGesture || this._panGesture?.isActive()
+        || this._touchNavigation?.isActive()) return false;
       return this.selectedTool === "select" || this.selectedTool === "pan";
     },
     _hideSelectionPanel() {
@@ -1471,6 +1474,14 @@ export default {
         },
       });
       this._panGesture.enableMiddleMouse();
+      this._touchNavigation = new TouchNavigation({
+        canvas: this.canvas,
+        canStart: () => this.sessionReady && this._boardLifecycle.isReady(),
+        panWithOneFinger: () => this.selectedTool === 'pan',
+        onStart: () => this._hideSelectionPanel(),
+        onFinish: () => this.refreshSelectionPanel(),
+        onViewportChanged: () => this.$emit('zoom-changed', this.canvas.getZoom()),
+      });
       this._textInsertion = new TextInsertionSession({
         canvas: this.canvas,
         getInk: () => this.activeInk,
@@ -1547,6 +1558,7 @@ export default {
     this._clearGeometryEditing();
     this._shapeGesture?.dispose();
     this._textInsertion?.dispose();
+    this._touchNavigation?.dispose();
     this._panGesture?.dispose();
     this.$refs.boardRoot.removeEventListener('wheel', this.onWheelZoom);
     this._boardResizeObserver?.disconnect();
@@ -1684,5 +1696,6 @@ div#boardcontainer:focus {
 #boardcontainer canvas {
   width: 100%;
   height: 100%;
+  touch-action: none;
 }
 </style>
