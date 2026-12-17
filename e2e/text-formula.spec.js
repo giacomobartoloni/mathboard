@@ -21,6 +21,7 @@ import { test, expect } from '@playwright/test'
 import { gotoBoard } from './fixtures.js'
 import { selectTool, clickUndo, clickRedo } from './helpers/board.js'
 import { clickOnCanvas, getBoardState, waitForState } from './helpers/canvas.js'
+import { getTextEditor } from './helpers/text.js'
 import {
   CURSOR,
   SELECTION,
@@ -31,11 +32,30 @@ import {
 async function createText(page, value) {
   await selectTool(page, 'Text')
   await clickOnCanvas(page, { x: 320, y: 220 })
-  const textarea = page.locator('textarea').first()
-  await expect(textarea).toBeAttached()
-  await textarea.fill(value)
+  const editor = getTextEditor(page)
+  await expect(editor).toBeAttached()
+  await editor.fill(value)
   await page.keyboard.press('Escape')
-  return waitForState(page, (s) => s.objects.some((o) => o.type === 'IText' && o.text === value))
+  return waitForState(page, (s) => s.objects.some((o) => o.objectKind === 'text' && o.text === value))
+}
+
+async function countDarkCanvasPixels(page, region) {
+  const canvas = await page.locator('canvas.lower-canvas').boundingBox()
+  return page.evaluate(({ region, canvas }) => {
+    const element = document.querySelector('#boardcontainer canvas.lower-canvas')
+    const scaleX = element.width / canvas.width
+    const scaleY = element.height / canvas.height
+    const left = Math.max(0, Math.floor((region.x - canvas.x) * scaleX))
+    const top = Math.max(0, Math.floor((region.y - canvas.y) * scaleY))
+    const right = Math.min(element.width, Math.ceil((region.x + region.width - canvas.x) * scaleX))
+    const bottom = Math.min(element.height, Math.ceil((region.y + region.height - canvas.y) * scaleY))
+    const pixels = element.getContext('2d').getImageData(left, top, right - left, bottom - top).data
+    let count = 0
+    for (let index = 0; index < pixels.length; index += 4) {
+      if (pixels[index + 3] > 0 && pixels[index] < 80 && pixels[index + 1] < 80 && pixels[index + 2] < 80) count += 1
+    }
+    return count
+  }, { region, canvas })
 }
 
 async function dblclickFormula(page, formula) {
@@ -70,7 +90,7 @@ test('E2E-P0-004 text create and edit survive history', async ({ page }) => {
   let state = await createText(page, 'equazione')
   expect(state.history.tipType).toBe('add')
   expect(state.history.length).toBe(beforeCreate.history.length + 1)
-  expect(state.objects.filter((o) => o.type === 'IText')).toHaveLength(1)
+  expect(state.objects.filter((o) => o.objectKind === 'text')).toHaveLength(1)
 
   await clickUndo(page)
   state = await waitForState(page, (s) => s.objects.length === 0)
@@ -84,13 +104,13 @@ test('E2E-P0-004 text create and edit survive history', async ({ page }) => {
   await selectTool(page, 'Select')
   await clickOnCanvas(page, { x: 320, y: 220 })
   await clickOnCanvas(page, { x: 320, y: 220, clickCount: 2 })
-  const textarea = page.locator('textarea').first()
-  await expect(textarea).toBeAttached()
-  await textarea.fill('equazione 2')
+  const editor = getTextEditor(page)
+  await expect(editor).toBeAttached()
+  await editor.fill('equazione 2')
   await page.keyboard.press('Escape')
 
-  state = await waitForState(page, (s) => s.history.tipType === 'modify' && s.objects.some((o) => o.text === 'equazione 2'))
-  expect(state.history.tipType).toBe('modify')
+  state = await waitForState(page, (s) => s.history.tipType === 'replace' && s.objects.some((o) => o.text === 'equazione 2'))
+  expect(state.history.tipType).toBe('replace')
   expect(state.history.length).toBe(beforeEdit + 1)
 
   await clickUndo(page)
@@ -100,6 +120,89 @@ test('E2E-P0-004 text create and edit survive history', async ({ page }) => {
   await clickRedo(page)
   state = await waitForState(page, (s) => s.objects.some((o) => o.text === 'equazione 2'))
   expect(state.objects[0].text).toBe('equazione 2')
+})
+
+test('editing structured text hides both selection frames until the editor closes', async ({ page }) => {
+  await gotoBoard(page)
+  await page.evaluate(() => window.__MATHBOARD_E2E__.createObjects([{
+    type: 'text', text: 'Original first line\nOriginal second line', left: 320, top: 220,
+  }], { select: true }))
+
+  await selectTool(page, 'Select')
+  await clickOnCanvas(page, { x: 350, y: 235 })
+  const historyBeforeEdit = (await getBoardState(page)).history
+  await clickOnCanvas(page, { x: 350, y: 235, clickCount: 2 })
+
+  const editor = getTextEditor(page)
+  await expect(editor).toBeAttached()
+  expect((await getBoardState(page)).active).toMatchObject({ hasBorders: false, hasControls: false })
+  const editorOutline = await page.locator('.rich-text-editor .tiptap')
+    .evaluate(element => getComputedStyle(element).outlineStyle)
+  expect(editorOutline).toBe('none')
+  const editorBox = await editor.boundingBox()
+  const canvasInk = () => countDarkCanvasPixels(page, editorBox)
+  await expect.poll(canvasInk).toBe(0)
+
+  await page.keyboard.press('Escape')
+  await expect(editor).not.toBeAttached()
+  await expect.poll(canvasInk).toBeGreaterThan(50)
+  expect((await getBoardState(page)).active).toMatchObject({ hasBorders: true, hasControls: true })
+  expect((await getBoardState(page)).history).toEqual(historyBeforeEdit)
+})
+
+test('clicking outside the text editor confirms creation once and closes it', async ({ page }) => {
+  await gotoBoard(page)
+  await selectTool(page, 'Text')
+  await clickOnCanvas(page, { x: 320, y: 220 })
+
+  const editor = getTextEditor(page)
+  await expect(editor).toBeAttached()
+  await editor.fill('Confirmed by outside click')
+
+  const editorBox = await page.locator('.rich-text-editor .tiptap').boundingBox()
+  const canvasBox = await page.locator('canvas.upper-canvas').boundingBox()
+  const outsideX = Math.min(editorBox.x + editorBox.width / 2, canvasBox.x + canvasBox.width - 20)
+  const belowEditor = editorBox.y + editorBox.height + 40
+  const outsideY = belowEditor < canvasBox.y + canvasBox.height - 20
+    ? belowEditor
+    : editorBox.y - 40
+  await page.mouse.click(outsideX, outsideY)
+
+  await expect(editor).not.toBeAttached()
+  const state = await waitForState(page, current => current.objects.some(
+    object => object.objectKind === 'text' && object.text === 'Confirmed by outside click',
+  ))
+  expect(state.objects.filter(object => object.objectKind === 'text')).toHaveLength(1)
+  await expect(editor).not.toBeAttached()
+})
+
+test('switching tools confirms text creation', async ({ page }) => {
+  await gotoBoard(page)
+  await selectTool(page, 'Text')
+  await clickOnCanvas(page, { x: 320, y: 220 })
+
+  const editor = getTextEditor(page)
+  await expect(editor).toBeAttached()
+  await editor.fill('Confirmed before drawing')
+  await selectTool(page, 'Pen')
+
+  await expect(editor).not.toBeAttached()
+  const state = await waitForState(page, current => current.objects.some(
+    object => object.objectKind === 'text' && object.text === 'Confirmed before drawing',
+  ))
+  expect(state.objects.filter(object => object.objectKind === 'text')).toHaveLength(1)
+  await expect(page.getByRole('button', { name: 'Pen', exact: true })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('clicking outside an empty text draft closes it without creating an object', async ({ page }) => {
+  await gotoBoard(page)
+  await selectTool(page, 'Text')
+  await clickOnCanvas(page, { x: 640, y: 400 })
+  const editor = getTextEditor(page)
+  await expect(editor).toBeAttached()
+  await clickOnCanvas(page, { x: 640, y: 500 })
+  await expect(editor).not.toBeAttached()
+  expect((await getBoardState(page)).objects.filter(object => object.objectKind === 'text')).toHaveLength(0)
 })
 
 test('E2E-P0-005 formula lifecycle is atomic and editable', async ({ page }) => {

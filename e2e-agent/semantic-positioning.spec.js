@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
 import { expect, test } from '@playwright/test'
+import { getTextEditor } from '../e2e/helpers/text.js'
 
 async function command(request, method, params = {}) {
   const response = await request.post('/__mathboard_agent/command', { data: { method, params } })
@@ -84,29 +85,23 @@ test('HTTP derivation uses aligned scene origins, measured frame, and retained h
   expect((await command(request, 'observe')).objects.find((o) => o.id === created[6].id).left).toBe(180)
 })
 
-test('missed initial editing exit recovers liveness without a reset API', async ({ page, request }) => {
+test('rich-text editing blocks agent commands until confirmation, then recovers liveness', async ({ page, request }) => {
   await ready(page, request)
   await page.getByRole('button', { name: 'Text', exact: true }).click()
   const box = await page.locator('canvas.upper-canvas').boundingBox()
   await page.mouse.click(box.x + 320, box.y + 220)
-  await expect(page.locator('textarea').first()).toBeAttached()
+  const editor = getTextEditor(page)
+  await expect(editor).toBeAttached()
   expect((await command(request, 'observe')).stable).toBe(false)
   const rejected = await request.post('/__mathboard_agent/command', { data: {
     method: 'create', params: { spec: { type: 'rect', width: 20, height: 20 } },
   } })
   expect(rejected.status()).toBe(409)
-  // Simulate an interrupted editor that missed Fabric's editing:exited callback.
-  // Access stays in the development browser test, with no production hooks.
-  await page.evaluate(() => {
-    const board = document.querySelector('#app').__vue_app__._instance.proxy.drawBoardRef
-    const text = board._textInsertion.pending
-    if (!text?.isEditing) throw new Error('Expected initial text editing')
-    text.off('editing:exited')
-    text.isEditing = false
-    text.hiddenTextarea?.remove()
-    text.hiddenTextarea = null
-  })
+  await editor.fill('Recovered text')
+  await page.keyboard.press('Escape')
+  await expect(editor).not.toBeAttached()
   expect((await command(request, 'observe')).stable).toBe(true)
   const node = await command(request, 'create', { spec: { type: 'rect', left: 500, top: 300, width: 20, height: 20 } })
   expect(node.originX).toBe('left')
+  expect((await command(request, 'observe')).objects.some((object) => object.text === 'Recovered text' && object.textDocument)).toBe(true)
 })

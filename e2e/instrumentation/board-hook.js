@@ -183,6 +183,8 @@ function getBoardState(board) {
     active: {
       type: objectType(active),
       selectionCount,
+      hasBorders: Boolean(active?.hasBorders),
+      hasControls: Boolean(active?.hasControls),
     },
     boardId: board._persistence?.boardId ?? null,
     persistence: persistence

@@ -19,6 +19,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import { hasValidShapeGeometry } from '../board/objects/shapeGeometry.js'
 import { validatePlotSpec } from '../plots/plotSpec.js'
+import { validateTextDocument } from '../board/text/document.js'
 
 /** Legacy Stamp wire version; keep emitting it for plot-free selections. */
 export const STAMP_VERSION = 1
@@ -218,6 +219,12 @@ function validateNode(node, path, depth, version) {
       }
       if (node.width !== undefined && (!Number.isFinite(node.width) || node.width <= 0)) {
         throw new StampError(STAMP_ERROR_CODES.INVALID_SHAPE, `Expected positive width at ${path}.width.`)
+      }
+      if (node.textDocument !== undefined) {
+        try { validateTextDocument(node.textDocument) }
+        catch (error) {
+          throw new StampError(STAMP_ERROR_CODES.INVALID_SHAPE, error.message)
+        }
       }
       assertOptionalFiniteNumber(node, 'fontSize', path)
       assertOptionalString(node, 'fontFamily', path)

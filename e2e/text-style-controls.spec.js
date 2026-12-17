@@ -21,19 +21,19 @@ import { test, expect } from '@playwright/test';
 import { gotoBoard } from './fixtures.js';
 import { selectTool, clickUndo, clickRedo } from './helpers/board.js';
 import { clickOnCanvas, getBoardState, waitForState } from './helpers/canvas.js';
+import { getTextEditor } from './helpers/text.js';
 
 test('text font and size controls produce history-safe semantic text updates', async ({ page }) => {
   await gotoBoard(page);
   await selectTool(page, 'Text');
   await clickOnCanvas(page, { x: 340, y: 575 });
-  const input = page.locator('textarea').first();
-  await expect(input).toBeAttached();
-  await input.fill('vector');
+  const editor = getTextEditor(page);
+  await expect(editor).toBeAttached();
+  await editor.fill('vector');
   await page.keyboard.press('Escape');
   await waitForState(page, s => s.objects.some(o => o.text === 'vector'));
   await selectTool(page, 'Select');
-  // The newly committed IText can remain selected; clicking it again opens
-  // native Fabric text editing, which intentionally hides formatting controls.
+  // Clear the created text's selection before selecting it for contextual formatting.
   await clickOnCanvas(page, { x: 650, y: 180 });
   await clickOnCanvas(page, { x: 360, y: 595 });
   const formatting = page.getByRole('group', { name: 'Text formatting' });
@@ -46,7 +46,7 @@ test('text font and size controls produce history-safe semantic text updates', a
   const readText = () => page.evaluate(() => window.__MATHBOARD_E2E__.observeBoard().objects[0]);
   const styled = { text: 'vector', fontFamily: 'serif', fontSize: 48 };
   await expect.poll(readText).toMatchObject(styled);
-  expect((await getBoardState(page)).history.tipType).toBe('modify');
+  expect((await getBoardState(page)).history.tipType).toBe('replace');
   await clickUndo(page);
   await expect.poll(readText).toMatchObject({ ...styled, fontSize: 32 });
   await clickRedo(page);
@@ -55,6 +55,140 @@ test('text font and size controls produce history-safe semantic text updates', a
   await page.reload();
   await page.waitForFunction(() => window.__MATHBOARD_E2E__?.getState()?.boardId);
   await expect.poll(readText).toMatchObject(styled);
+});
+
+test('text formatting buttons use the same hover feedback as drawing tools', async ({ page }) => {
+  await gotoBoard(page);
+  await selectTool(page, 'Text');
+
+  const formatting = page.getByRole('group', { name: 'Text formatting' });
+  const sizeButton = formatting.getByRole('button', { name: 'XL (64 px)' });
+  const panButton = page.getByRole('toolbar', { name: 'Drawing tools' })
+    .getByRole('button', { name: 'Pan' });
+  const readHoverStyle = button => button.evaluate(element => {
+    const style = getComputedStyle(element);
+    return {
+      backgroundColor: style.backgroundColor,
+      offsetY: new DOMMatrixReadOnly(style.transform).m42,
+    };
+  });
+  const expectedHoverColor = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    context.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--hover-bg');
+    return context.fillStyle;
+  });
+
+  await panButton.hover();
+  const toolHover = { backgroundColor: expectedHoverColor, offsetY: -1 };
+  await expect.poll(() => readHoverStyle(panButton)).toEqual(toolHover);
+
+  await sizeButton.hover();
+  await expect.poll(() => readHoverStyle(sizeButton)).toEqual(toolHover);
+});
+
+test('Mono applies to the whole selected object including previously styled characters', async ({ page }) => {
+  await gotoBoard(page);
+  await selectTool(page, 'Text');
+  await clickOnCanvas(page, { x: 340, y: 300 });
+  const editor = getTextEditor(page);
+  await editor.fill('dedewd');
+  await editor.selectText();
+  const formatting = page.getByRole('group', { name: 'Text formatting' });
+  await formatting.getByRole('button', { name: 'Serif', exact: true }).click();
+  await formatting.getByRole('button', { name: 'Bold', exact: true }).click();
+  await formatting.getByRole('button', { name: 'Done' }).click();
+  await waitForState(page, state => state.objects.some(object => object.text === 'dedewd'));
+  await selectTool(page, 'Select');
+  await clickOnCanvas(page, { x: 360, y: 315 });
+  const readText = () => page.evaluate(() => window.__MATHBOARD_E2E__.observeBoard().objects[0]);
+  const original = await readText();
+  expect(original.textDocument.document.content[0].content[0].marks).toContainEqual({
+    type: 'textStyle', attrs: { fontFamily: 'serif' },
+  });
+  await formatting.getByRole('button', { name: 'Mono', exact: true }).click();
+  await expect.poll(readText).toMatchObject({ fontFamily: 'monospace' });
+  expect((await readText()).textDocument.document.content[0].content[0].marks).toEqual([{ type: 'bold' }]);
+  await clickUndo(page);
+  await expect.poll(readText).toMatchObject({ textDocument: original.textDocument });
+});
+
+test('font and size controls style only the selected text range', async ({ page }) => {
+  await gotoBoard(page);
+  await selectTool(page, 'Text');
+  await clickOnCanvas(page, { x: 340, y: 300 });
+  const editor = getTextEditor(page);
+  await expect(editor).toBeAttached();
+  await editor.fill('Plain styled');
+  await editor.evaluate(element => {
+    const text = element.querySelector('p').firstChild;
+    const start = text.textContent.indexOf('styled');
+    const range = document.createRange();
+    range.setStart(text, start);
+    range.setEnd(text, start + 'styled'.length);
+    const selection = element.ownerDocument.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await expect.poll(() => editor.evaluate(element => element.ownerDocument.getSelection().toString())).toBe('styled');
+
+  const formatting = page.getByRole('group', { name: 'Text formatting' });
+  await formatting.getByRole('button', { name: 'Serif', exact: true }).click();
+  await expect(formatting.getByRole('button', { name: 'Serif', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await formatting.getByRole('button', { name: 'XL (64 px)' }).click();
+  await expect(formatting.getByRole('button', { name: 'XL (64 px)' })).toHaveAttribute('aria-pressed', 'true');
+
+  await editor.evaluate(element => {
+    const textNodes = [];
+    const walker = document.createTreeWalker(element.querySelector('p'), NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) textNodes.push(walker.currentNode);
+    const range = document.createRange();
+    range.setStart(textNodes[0], 0);
+    range.setEnd(textNodes.at(-1), textNodes.at(-1).textContent.length);
+    const selection = element.ownerDocument.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await expect.poll(() => editor.evaluate(element => element.ownerDocument.getSelection().toString())).toBe('Plain styled');
+  await expect(formatting.getByText('Mixed', { exact: true })).toHaveCount(2);
+  await formatting.getByRole('button', { name: 'Mono', exact: true }).click();
+  await formatting.getByRole('button', { name: 'Done', exact: true }).click();
+
+  await waitForState(page, current => current.objects.some(object => object.text === 'Plain styled'));
+  const object = await page.evaluate(() => window.__MATHBOARD_E2E__.observeBoard().objects
+    .find(item => item.text === 'Plain styled'));
+  const nodes = object.textDocument.document.content[0].content
+  const styled = nodes.find(node => node.type === 'text' && node.text.includes('styled'))
+  const plain = nodes.find(node => node.type === 'text' && node.text.includes('Plain'))
+  expect(object.fontFamily).toBe('Arial')
+  expect(object.fontSize).toBe(32)
+  expect(plain.marks).toContainEqual({
+    type: 'textStyle', attrs: { fontFamily: 'monospace' },
+  })
+  expect(styled.marks).toContainEqual({
+    type: 'textStyle', attrs: { fontFamily: 'monospace', fontSize: 64 },
+  })
+
+  await page.evaluate(() => window.__MATHBOARD_E2E__.flushPersistence());
+  await page.reload();
+  await page.waitForFunction(() => window.__MATHBOARD_E2E__?.getState()?.boardId);
+  const persisted = await page.evaluate(() => window.__MATHBOARD_E2E__.observeBoard().objects
+    .find(item => item.text === 'Plain styled'));
+  expect(persisted.textDocument).toEqual(object.textDocument);
+
+  await selectTool(page, 'Select');
+  await clickOnCanvas(page, { x: persisted.left + 20, y: persisted.top + 10, clickCount: 2 });
+  const reopenedEditor = getTextEditor(page);
+  await expect(reopenedEditor.locator('span').first()).toHaveCSS('font-family', 'monospace');
+  const editorHtml = await reopenedEditor.evaluate(element => element.innerHTML);
+  expect(editorHtml).toContain('font-size: 64px');
+  await page.keyboard.press('ArrowRight');
+  await formatting.getByRole('button', { name: 'Serif', exact: true }).click();
+  await expect(reopenedEditor.locator('p')).toHaveCSS('font-family', 'serif');
+  const largeText = reopenedEditor.locator('span').filter({ hasText: 'styled' });
+  await expect(largeText).toHaveCSS('font-family', 'serif');
+  await expect(largeText).toHaveCSS('font-size', '64px');
+  await page.keyboard.press('Escape');
 });
 
 for (const [width, height] of [[320, 568], [375, 667], [900, 400]]) {
@@ -117,7 +251,7 @@ test('Text tool sets creation defaults independently of selected text', async ({
   expect((await getBoardState(page)).history).toEqual(before);
 
   await clickOnCanvas(page, { x: 340, y: 240 });
-  await page.locator('textarea').first().fill('Styled before creation');
+  await getTextEditor(page).fill('Styled before creation');
   await page.keyboard.press('Escape');
   const readText = () => page.evaluate(() => window.__MATHBOARD_E2E__.observeBoard().objects[0]);
   await expect.poll(readText).toMatchObject({ fontFamily: 'serif', fontSize: 48 });
@@ -148,10 +282,10 @@ test('Text creation remains reachable on a compact touch viewport', async ({ bro
 
     const canvas = page.locator('canvas.upper-canvas');
     await canvas.tap({ position: { x: 120, y: 210 } });
-    const input = page.locator('textarea').first();
-    await expect(input).toBeAttached();
-    await expect(formatting).toBeHidden();
-    await input.fill('Board note');
+    const editor = getTextEditor(page);
+    await expect(editor).toBeAttached();
+    await expect(formatting).toBeVisible();
+    await editor.fill('Board note');
     await page.keyboard.press('Escape');
     await waitForState(page, state => state.objects.some(object => object.text === 'Board note'));
 

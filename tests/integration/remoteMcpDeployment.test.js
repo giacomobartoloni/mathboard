@@ -238,7 +238,7 @@ for (const deployment of [
 
         const call = async (name, args, modelOnly = false) => {
           const result = await client.callTool({ name, arguments: args })
-          assert.equal(result.isError, undefined)
+          assert.equal(result.isError, undefined, JSON.stringify(result))
           if (modelOnly) {
             // Simulate an LLM host that consumes only unstructured text content.
             assert.equal(result.content.length, 2)
@@ -254,15 +254,42 @@ for (const deployment of [
         const help = await call('mathboard_help', {}, true)
         assert.ok(help.supportedTypes.includes('formula'))
         const created = await call('mathboard_boards_create', { title: 'Synthetic pilot board' }, true)
+        const initialTextDocument = {
+          version: 1,
+          document: { type: 'doc', content: [{ type: 'paragraph', content: [
+            { type: 'text', text: 'Remote ' },
+            { type: 'text', text: 'styled', marks: [
+              { type: 'textStyle', attrs: { fontFamily: 'serif', fontSize: 48 } },
+            ] },
+          ] }] },
+        }
         const added = await call('mathboard_create_many', {
           ref: created.ref, expectedVersion: created.version,
-          specs: [{ type: 'formula', latex: 'x^2-4=0' }, { type: 'text', text: 'Temporary' }],
+          specs: [{ type: 'formula', latex: 'x^2-4=0' }, {
+            type: 'text', textDocument: initialTextDocument, fontFamily: 'Arial', fontSize: 24,
+          }],
         }, true)
+        assert.equal(added.objects[1].text, 'Remote styled')
+        assert.deepEqual(added.objects[1].textDocument.document.content[0].content[1].marks, [
+          { type: 'textStyle', attrs: { fontFamily: 'serif', fontSize: 48 } },
+        ])
+        const updatedTextDocument = {
+          version: 1,
+          document: { type: 'doc', content: [{ type: 'paragraph', content: [
+            { type: 'text', text: 'Use ' },
+            { type: 'text', text: 'XL', marks: [
+              { type: 'textStyle', attrs: { fontFamily: 'monospace', fontSize: 64 } },
+            ] },
+          ] }] },
+        }
         const updated = await call('mathboard_update', {
           ref: created.ref, expectedVersion: added.version,
-          objectId: added.objects[1].id, patch: { text: 'Updated' },
+          objectId: added.objects[1].id, patch: { textDocument: updatedTextDocument },
         }, true)
-        assert.equal(updated.object.text, 'Updated')
+        assert.equal(updated.object.text, 'Use XL')
+        assert.deepEqual(updated.object.textDocument.document.content[0].content[1].marks, [
+          { type: 'textStyle', attrs: { fontFamily: 'monospace', fontSize: 64 } },
+        ])
         const committed = await call('mathboard_delete', {
           ref: created.ref, expectedVersion: updated.version, objectId: added.objects[1].id,
         }, true)

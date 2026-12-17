@@ -82,7 +82,18 @@ export function getLocalAgentHelp() {
       arrow: { type: 'arrow', x1: 200, y1: 240, x2: 500, y2: 240, headLength: 28, headWidth: 24, fill: null },
       line: { type: 'line', x1: 200, y1: 200, x2: 300, y2: 250 },
       path: { type: 'path', path: [['M', 200, 200], ['L', 300, 250]], fill: null },
-      text: { type: 'text', text: 'Synthetic title' },
+      text: {
+        type: 'text', fontFamily: 'Arial', fontSize: 32,
+        textDocument: {
+          version: 1,
+          document: { type: 'doc', content: [{ type: 'paragraph', content: [
+            { type: 'text', text: 'Synthetic ' },
+            { type: 'text', text: 'title', marks: [
+              { type: 'textStyle', attrs: { fontFamily: 'serif', fontSize: 48 } },
+            ] },
+          ] }] },
+        },
+      },
       formula: { type: 'formula', latex: 'x=2' },
       plot: { ...DEFAULT_PLOT, color: 'auto', left: 240, top: 160 },
       group: { type: 'group', objects: [{ type: 'rect', width: 40, height: 40 }] },

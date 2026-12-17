@@ -8,9 +8,13 @@ import { expect, test } from '@playwright/test'
 
 // Use the existing C3 detached browser executor as the reference renderer.
 // Compare authored properties and actual bounds, not unrelated Fabric defaults.
-test('pure document authoring materializes with C3 formula, text, rect and plot geometry', async ({ page }) => {
+test('pure document authoring materializes with C3 formula, text, rect and plot geometry', async ({ page, request }) => {
   await page.goto('/')
   await expect(page.locator('canvas.upper-canvas')).toBeVisible()
+  await expect.poll(async () => {
+    const response = await request.post('/__mathboard_agent/command', { data: { method: 'observe' } })
+    return response.ok() && (await response.json()).result?.stable
+  }).toBe(true)
   const result = await page.evaluate(async () => {
     const { IndexedDbBoardRepository, createBoardRecord } = await import('/src/storage/local/IndexedDbBoardRepository.js')
     const { createEmptyBoardDocument } = await import('/src/board/persistence/schema.js')

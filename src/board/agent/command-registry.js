@@ -44,6 +44,43 @@ const styleProperties = Object.fromEntries(STYLE_KEYS.map(key => [key,
     : key === 'strokeDashArray' ? { type: ['array', 'null'], items: number } : nullablePaint,
 ]))
 const objectSchema = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false })
+const schemaRef = name => ({ $ref: `#/$defs/${name}` })
+const textSchemaDefinitions = {
+  textStyleAttrs: {
+    ...objectSchema({
+      fontFamily: { type: 'string', minLength: 1, maxLength: 128,
+        pattern: '^(?=.*\\S)[^\\u0000-\\u001f\\u007f]+$', description: 'Font override for this text range.' },
+      fontSize: { type: 'number', exclusiveMinimum: 0, maximum: 100_000, description: 'Pixel-size override for this text range.' },
+    }),
+    anyOf: [{ required: ['fontFamily'] }, { required: ['fontSize'] }],
+  },
+  textStyleMark: objectSchema({ type: { const: 'textStyle' }, attrs: schemaRef('textStyleAttrs') }, ['type', 'attrs']),
+  textMarks: { type: 'array', maxItems: 8, items: { oneOf: [
+    ...['bold', 'italic', 'underline'].map(type => ({ type: 'object', properties: { type: { const: type } },
+      required: ['type'], additionalProperties: false })),
+    schemaRef('textStyleMark'),
+  ] } },
+  textNode: {
+    ...objectSchema({
+      type: { enum: ['paragraph', 'heading', 'bulletList', 'orderedList', 'listItem', 'blockMath',
+        'text', 'hardBreak', 'inlineMath', 'literalDollar'] },
+      text: { type: 'string', maxLength: 100_000 },
+      marks: schemaRef('textMarks'),
+      attrs: objectSchema({ level: { enum: [1, 2] } }, ['level']),
+      latex: { ...latex, maxLength: 10_000 },
+      content: { type: 'array', maxItems: 4_000, items: schemaRef('textNode'),
+        description: 'Children follow the structure described by the node type.' },
+    }, ['type']),
+    description: 'Paragraph and heading content contains inline nodes. Lists contain listItem nodes whose content contains blocks.',
+  },
+}
+textSchemaDefinitions.textDocument = objectSchema({
+  version: { const: 1 },
+  document: objectSchema({ type: { const: 'doc' }, content: { type: 'array', maxItems: 4_000,
+    items: schemaRef('textNode') } }, ['type', 'content']),
+}, ['version', 'document'])
+textSchemaDefinitions.textDocument.description = 'Version 1 structured text document. textStyle marks store per-range fontFamily and fontSize values in attrs.'
+const textDocument = schemaRef('textDocument')
 const common = { type: string, id: { description: 'New ID is assigned.' },
   ...transformProperties,
   originX: { ...transformProperties.originX, default: 'left', description: 'Defaults left; explicit wins.' },
@@ -60,7 +97,8 @@ const typeFields = {
     headWidth: { type: 'number', exclusiveMinimum: 0, default: 12 } },
   line: { x1: number, y1: number, x2: number, y2: number },
   path: { path: { type: 'array', description: 'Path-command data; runtime validates.', items: {} } },
-  text: { text: string, width: { type: 'number', exclusiveMinimum: 0, description: 'Optional wrapping width; uses Fabric Textbox.' }, ...textProperties },
+  text: { text: string, textDocument: { ...textDocument, description: 'Versioned rich text source with inline font and size marks.' },
+    width: { type: 'number', exclusiveMinimum: 0, description: 'Optional wrapping width; uses Fabric Textbox.' }, ...textProperties },
   formula: { latex },
   group: { objects: { type: 'array', items: { $ref: '#/$defs/createSpec' } } },
 }
@@ -94,11 +132,13 @@ if (Object.keys(plotPublicProperties).some(key => !PUBLIC_PLOT_CREATE_FIELDS.inc
   throw new Error('Plot public contract is out of sync with the semantic plot keys.')
 }
 const requiredFields = { rect: ['width', 'height'], circle: ['radius'], ellipse: ['rx', 'ry'], polygon: ['points'], arrow: ['x1', 'y1', 'x2', 'y2'], line: ['x1', 'y1', 'x2', 'y2'],
-  path: ['path'], text: ['text'], formula: ['latex'], group: ['objects'] }
+  path: ['path'], text: [], formula: ['latex'], group: ['objects'] }
 const createSpec = { oneOf: BOARD_OBJECT_TYPES.map(type => {
   if (type === 'plot') return plotCreate
   if (!typeFields[type]) throw new Error(`Missing local discovery schema for ${type}`)
-  return objectSchema({ ...common, type: { const: type }, ...typeFields[type] }, ['type', ...requiredFields[type]])
+  const schema = objectSchema({ ...common, type: { const: type }, ...typeFields[type] }, ['type', ...requiredFields[type]])
+  if (type === 'text') schema.anyOf = [{ required: ['text'] }, { required: ['textDocument'] }]
+  return schema
 }) }
 const nonnegative = { type: 'number', minimum: 0 }
 const stylePatchProperties = {
@@ -111,15 +151,17 @@ const stylePatchProperties = {
 }
 const formulaPaint = { type: 'string', minLength: 1, pattern: '\\S',
   description: 'Nonempty painted ink; none/transparent is rejected at runtime.' }
+const textPatchSchema = objectSchema({ ...transformProperties, text: string, ...textProperties, textDocument, ...stylePatchProperties })
 const patchSchemas = {
   shape: objectSchema({ ...transformProperties, ...stylePatchProperties }),
-  text: objectSchema({ ...transformProperties, text: string, ...textProperties, ...stylePatchProperties }),
+  text: textPatchSchema,
   formula: objectSchema({ ...transformProperties, latex, fill: formulaPaint, stroke: formulaPaint,
     opacity: stylePatchProperties.opacity, mathboardInkMode: stylePatchProperties.mathboardInkMode }),
   group: objectSchema({ ...transformProperties, opacity: stylePatchProperties.opacity }),
   plot: objectSchema({ ...transformProperties, ...plotInput,
     opacity: stylePatchProperties.opacity }),
 }
+const updatePatchSchemas = { ...patchSchemas, text: schemaRef('textPatchSchema') }
 const options = { type: 'object', properties: { select: boolean }, additionalProperties: false,
   description: 'Optional boolean selection.' }
 const node = { type: 'object', required: ['id', 'type'], properties: { id: nonempty,
@@ -136,19 +178,20 @@ const descriptors = [
         viewport: { type: 'object' }, boardId: { type: ['string', 'null'] }, version: { type: 'integer' } } },
     example: { method: 'observe', params: {} }, execute: (controller, p) => controller.observe(p.detail || 'full') },
   { method: 'create', summary: 'Create one semantic object with fresh identity and one history command.', mutatesBoard: true,
-    paramsSchema: params({ spec: { $ref: '#/$defs/createSpec' }, options }, ['spec'], { createSpec }), resultSchema: node,
+    paramsSchema: params({ spec: { $ref: '#/$defs/createSpec' }, options }, ['spec'], { createSpec, ...textSchemaDefinitions }), resultSchema: node,
     example: { method: 'create', params: { spec: { type: 'text', text: 'Synthetic example', left: 240, top: 160,
       originX: 'left', originY: 'top' }, options: { select: false } } },
     execute: (controller, p) => controller.create(p.spec, p.options) },
   { method: 'createMany', summary: 'Create a nonempty batch atomically with one Undo command.', mutatesBoard: true,
-    paramsSchema: params({ specs: { type: 'array', minItems: 1, items: { $ref: '#/$defs/createSpec' } }, options }, ['specs'], { createSpec }),
+    paramsSchema: params({ specs: { type: 'array', minItems: 1, items: { $ref: '#/$defs/createSpec' } }, options }, ['specs'], { createSpec, ...textSchemaDefinitions }),
     resultSchema: { type: 'array', items: node }, example: { method: 'createMany', params: { specs: [
       { type: 'text', text: 'Synthetic equation', left: 240, top: 160, originX: 'left', originY: 'top' },
       { type: 'formula', latex: 'x^2=4', left: 240, top: 240, originX: 'left', originY: 'top' },
     ] } }, execute: (controller, p) => controller.createMany(p.specs, p.options) },
   { method: 'update', summary: 'Update transforms, text, LaTeX or history-safe style on one top-level object.', mutatesBoard: true,
-    paramsSchema: params({ id: nonempty, patch: { anyOf: Object.values(patchSchemas),
-      description: 'Type-dependent union. Use patchSchemas by observed kind; styles are bounded, intrinsic geometry rejected.' }, options }, ['id', 'patch']),
+    paramsSchema: params({ id: nonempty, patch: { anyOf: Object.values(updatePatchSchemas),
+      description: 'Type-dependent union. Use patchSchemas by observed kind; styles are bounded, intrinsic geometry rejected.' }, options },
+    ['id', 'patch'], { ...textSchemaDefinitions, textPatchSchema }),
     resultSchema: node, example: { method: 'update', params: { id: 'mbobj_example', patch: { left: 320, top: 200 } } },
     execute: (controller, p) => controller.update(p.id, p.patch, p.options) },
   { method: 'delete', summary: 'Remove one top-level semantic object with one Undo command.', mutatesBoard: true,
@@ -270,6 +313,8 @@ export function getBoardCommandDescriptors() {
 }
 
 export function getBoardDiscoveryTypes() {
-  return structuredClone({ objectTypes: [...BOARD_OBJECT_TYPES], patchSchemas })
+  const discovery = structuredClone({ objectTypes: [...BOARD_OBJECT_TYPES], patchSchemas })
+  discovery.patchSchemas.text.$defs = structuredClone(textSchemaDefinitions)
+  return discovery
 }
 

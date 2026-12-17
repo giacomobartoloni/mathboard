@@ -21,6 +21,7 @@ import { test, expect } from '@playwright/test'
 import { gotoBoard, seedBoardStorage } from './fixtures.js'
 import { clickUndo, clickRedo, selectTool, selectShape } from './helpers/board.js'
 import { clickOnCanvas, getBoardState, waitForState } from './helpers/canvas.js'
+import { getTextEditor } from './helpers/text.js'
 
 async function callController(page, method, ...args) {
   return page.evaluate(({ method, args }) => window.__MATHBOARD_E2E__[method](...args), { method, args })
@@ -145,9 +146,9 @@ test('programmable mutation during human Text editing is rejected without adding
   const [text] = await callController(page, 'createObjects', [{ ...specs[0], originX: 'left', originY: 'top' }])
   await clickOnCanvas(page, { x: 310, y: 170 })
   await clickOnCanvas(page, { x: 310, y: 170, clickCount: 2 })
-  const textarea = page.locator('textarea').first()
-  await expect(textarea).toBeAttached()
-  await textarea.fill('Human edit')
+  const editor = getTextEditor(page)
+  await expect(editor).toBeAttached()
+  await editor.fill('Human edit')
   const failure = await page.evaluate(async (id) => {
     try {
       await window.__MATHBOARD_E2E__.updateObject(id, { text: 'Programmatic' })
@@ -156,7 +157,7 @@ test('programmable mutation during human Text editing is rejected without adding
   }, text.id)
   expect(failure).toBe('board_commit_failed')
   await page.keyboard.press('Escape')
-  let state = await waitForState(page, (s) => s.objects[0]?.text === 'Human edit' && s.history.tipType === 'modify')
+  let state = await waitForState(page, (s) => s.objects[0]?.text === 'Human edit' && s.history.tipType === 'replace')
   expect(state.history.length).toBe(2)
   await clickUndo(page)
   state = await waitForState(page, (s) => s.objects[0]?.text === 'Equation')
@@ -231,7 +232,7 @@ test('unchanged human Text edit returns to a stable controller boundary', async 
   const [text] = await callController(page, 'createObjects', [{ ...specs[0], originX: 'left', originY: 'top' }])
   await clickOnCanvas(page, { x: 310, y: 170 })
   await clickOnCanvas(page, { x: 310, y: 170, clickCount: 2 })
-  await expect(page.locator('textarea').first()).toBeAttached()
+  await expect(getTextEditor(page)).toBeAttached()
   await page.keyboard.press('Escape')
   expect((await callController(page, 'observeBoard')).stable).toBe(true)
   const updated = await callController(page, 'updateObject', text.id, { text: 'After editing' })

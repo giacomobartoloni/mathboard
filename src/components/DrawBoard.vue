@@ -20,6 +20,18 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 <template>
   <div id="boardcontainer" ref="boardRoot">
     <canvas :id="id"></canvas>
+    <RichTextEditor
+      v-if="textEditor.visible"
+      ref="richTextEditor"
+      :key="textEditor.session"
+      :content="textEditor.content"
+      :base-style="textEditor.style"
+      :position="textEditor.position"
+      :initial-marks="textEditor.initialMarks"
+      :busy="textEditor.busy"
+      @confirm="confirmTextEditing"
+      @format-state="onTextFormatState"
+    />
     <div ref="selectionOverlay" class="selection-overlay">
       <SelectionActionsPanel
         :visible="selectionPanel.visible"
@@ -86,7 +98,6 @@ import {
 import { BoardHistory } from "../history/BoardHistory.js";
 import { SelectionMutations } from "../board/interactions/SelectionMutations.js";
 import { ShapeGesture } from "../board/interactions/ShapeGesture.js";
-import { DEFAULT_TEXT_STYLE, TextInsertionSession } from "../board/interactions/TextInsertionSession.js";
 import { PanGesture } from "../board/interactions/PanGesture.js";
 import { createBoardOperationAnalytics } from "../board/analytics/BoardOperationAnalytics.js";
 import {
@@ -108,6 +119,19 @@ import {
 import { resolveStampRoot } from "../stamps/resolveStampRoot.js";
 import { geometryControls, lineGeometryAdapter, isGeometryHandleTransform } from "../board/geometry/geometryHandles.js";
 import { arrowGeometryAdapter } from "../board/geometry/arrowGeometryAdapter.js";
+import RichTextEditor from "./RichTextEditor.vue";
+import { DEFAULT_TEXT_STYLE } from "../board/text/defaults.js";
+import {
+  emptyEditorDocument,
+  isStructuredTextDocument,
+  legacyTextToEditorDocument,
+  RICH_TEXT_DEFAULT_WIDTH,
+  textDocumentFromEditorDocument,
+  textDocumentToPlainText,
+  textDocumentToEditorDocument,
+  withoutInlineFontFamilies,
+} from "../board/text/document.js";
+import { readSemanticBoardObject } from "../board/objects/serialize.js";
 
 // Objects whose board ink lives on "stroke" (pencil strokes, shapes).
 // Prefer Fabric class names; isType() also accepts legacy lowercase aliases.
@@ -147,7 +171,7 @@ const CURSOR_TYPES = {
 
 export default {
   name: "DrawBoard",
-  components: { SelectionActionsPanel },
+  components: { SelectionActionsPanel, RichTextEditor },
   mixins: [fabricStaticCanvas],
   inject: {
     mathBoardServices: {
@@ -161,6 +185,7 @@ export default {
     boardTheme: { type: String, default: "light" },
     selectedColor: { type: String, default: null },
     newTextStyle: { type: Object, default: () => DEFAULT_TEXT_STYLE },
+    newTextMarks: { type: Object, default: () => ({}) },
     sessionReady: { type: Boolean, default: true },
     sidebarPinned: { type: Boolean, default: false },
     selectionPanelSuspended: { type: Boolean, default: false },
@@ -181,6 +206,22 @@ export default {
         actions: [],
         textStyle: null,
       },
+      textEditor: {
+        visible: false,
+        session: 0,
+        content: null,
+        initialContent: null,
+        style: null,
+        initialStyle: null,
+        position: null,
+        width: RICH_TEXT_DEFAULT_WIDTH,
+        inkMode: INK_MODE_AUTO,
+        initialInkMode: INK_MODE_AUTO,
+        initialMarks: null,
+        formatState: { bold: false, italic: false, underline: false },
+        creating: false,
+        busy: false,
+      },
     };
   },
   provide() {
@@ -198,13 +239,14 @@ export default {
       syncAutoInk: () => this.syncAutoInk(this.boardThemeConfig),
     });
     this._pendingTransform = null;
-    this._pendingText = null;
     this._pencilGesture = false;
     this._selectionGesture = false;
     this._geometryEditing = null;
     this._shapeGesture = null;
     this._panGesture = null;
-    this._textInsertion = null;
+    this._textEditorTarget = null;
+    this._textEditorTargetVisibility = null;
+    this._textEditorAnchor = null;
     this._wasSidebarPinned = false;
     // Services stay off data() so they are not reactive proxies.
     this._formulaRenderer = this.mathBoardServices.formulaRenderer;
@@ -354,19 +396,14 @@ export default {
         shape: Boolean(this._shapeGesture?.isActive()),
         pencil: Boolean(this._pencilGesture),
         transform: Boolean(this._pendingTransform),
-        textEdit: Boolean(this._pendingText),
-        textInsertionEditing: Boolean(this._textInsertion?.isPendingEditing()),
+        textEdit: this.textEditor.visible,
         formulaRender: this._pendingFormulaRenders > 0,
       };
     },
     _isBoardInteractionStable() {
       if (!this.canvas) return false;
       if (this._shapeGesture?.isActive() || this._pencilGesture) return false;
-      // Guard against stale reference: if the uncommitted text object is no longer
-      // in editing mode (e.g. editing:exited event was missed due to tab focus loss
-      // or a context switch), clear it so it does not permanently block mutations.
-      this._textInsertion?.clearStale();
-      if (this._textInsertion?.hasPending() || this._pendingTransform || this._pendingText) return false;
+      if (this.textEditor.visible || this._pendingTransform) return false;
       return !this.canvas.getActiveObject()?.isEditing;
     },
 
@@ -462,7 +499,10 @@ export default {
       const nextWidth = Math.max(1, Math.round(width));
       const nextHeight = Math.max(1, Math.round(height));
       const previousWidth = this.canvas.getWidth();
-      if (previousWidth === nextWidth && this.canvas.getHeight() === nextHeight) return;
+      if (previousWidth === nextWidth && this.canvas.getHeight() === nextHeight) {
+        this._repositionTextEditor();
+        return;
+      }
       this.windowWidth = nextWidth;
       this.windowHeight = nextHeight;
       // Fabric 7 removed setWidth/setHeight; use setDimensions.
@@ -477,6 +517,7 @@ export default {
       this._wasSidebarPinned = this.sidebarPinned;
       this.canvas.renderAll();
       this.canvas.calcOffset();
+      this._repositionTextEditor();
       this.refreshSelectionPanel();
     },
     getWindowWidth() {
@@ -724,11 +765,30 @@ export default {
       if (actionId === ACTION_EDIT) this.editSelection();
     },
     async onTextStyle(patch) {
+      if (this.textEditor.visible) {
+        const editor = this.$refs.richTextEditor;
+        const inlineStyleKeys = Object.keys(patch);
+        if (inlineStyleKeys.length > 0
+          && inlineStyleKeys.every(key => ['fontFamily', 'fontSize'].includes(key))
+          && editor?.hasTextSelection()) {
+          return editor.setTextStyle(patch);
+        }
+        if ('fontFamily' in patch) editor?.clearInlineFontFamilies();
+        const style = { ...this.textEditor.style, ...patch };
+        if ('fill' in patch && !patch.fill) style.fill = this.boardThemeConfig.defaultInk;
+        this.textEditor.style = style;
+        this.textEditor.inkMode = patch.mathboardInkMode || this.textEditor.inkMode;
+        this._emitTextEditorState();
+        return true;
+      }
       const active = this.canvas?.getActiveObject();
       if (!this._boardLifecycle.isReady() || !active || active.isEditing
         || !this.canvas.getObjects().includes(active)
         || this._boardObjectPolicy.kindOf(active) !== 'text') return false;
       try {
+        if ('fontFamily' in patch && active.textDocument) {
+          patch = { ...patch, textDocument: withoutInlineFontFamilies(toRaw(active.textDocument)) };
+        }
         await this._ensureBoardController('ui').update(getMathBoardObjectId(active), patch);
         this.refreshSelectionPanel();
         return true;
@@ -769,12 +829,286 @@ export default {
     editSelection() {
       const active = this.canvas?.getActiveObject();
       if (this._boardObjectPolicy.isPlot(active)) { this.requestPlotEdit(active); return; }
+      if (this._boardObjectPolicy.isText(active)) { this.openTextEditor(active); return; }
       if (!active || active.isEditing || !this._boardObjectPolicy.isFormula(active)) return;
       this.$emit("edit-formula", {
         latex: active.latex,
         position: { x: active.left, y: active.top },
         fabricObject: active,
       });
+    },
+    _textEditorPosition({ point, object, width }) {
+      const element = this.canvas?.upperCanvasEl;
+      if (!element || !this.canvas) return null;
+      const bounds = element.getBoundingClientRect();
+      const scaleX = bounds.width / (this.canvas.getWidth() || bounds.width || 1);
+      const scaleY = bounds.height / (this.canvas.getHeight() || bounds.height || 1);
+      const [va, vb, vc, vd, ve, vf] = this.canvas.viewportTransform;
+      const matrix = object?.calcTransformMatrix?.() || [1, 0, 0, 1, point.x, point.y];
+      const [a, b, c, d, e, f] = matrix;
+      const localX = object ? -object.width / 2 : 0;
+      const localY = object ? -object.height / 2 : 0;
+      const sceneX = a * localX + c * localY + e;
+      const sceneY = b * localX + d * localY + f;
+      const cssMatrix = [
+        (va * a + vc * b) * scaleX,
+        (vb * a + vd * b) * scaleY,
+        (va * c + vc * d) * scaleX,
+        (vb * c + vd * d) * scaleY,
+        bounds.left + (va * sceneX + vc * sceneY + ve) * scaleX,
+        bounds.top + (vb * sceneX + vd * sceneY + vf) * scaleY,
+      ];
+      return {
+        left: 0,
+        top: 0,
+        width: `${width}px`,
+        transform: `matrix(${cssMatrix.join(',')})`,
+        transformOrigin: 'top left',
+      };
+    },
+    _repositionTextEditor() {
+      if (!this.textEditor.visible) return;
+      const object = this._textEditorTarget
+        && this.canvas?.getObjects().includes(this._textEditorTarget)
+        ? this._textEditorTarget : null;
+      const point = this._textEditorAnchor || { x: 0, y: 0 };
+      const position = this._textEditorPosition({ point, object, width: this.textEditor.width });
+      if (position) this.textEditor.position = position;
+    },
+    _suppressTextEditorTarget() {
+      const object = this._textEditorTarget;
+      if (!object || !this.canvas?.getObjects().includes(object)) return;
+      this._textEditorTargetVisibility = {
+        object,
+        visible: object.visible,
+        hasBorders: object.hasBorders,
+        hasControls: object.hasControls,
+      };
+      object.set({ visible: false, hasBorders: false, hasControls: false });
+      object.dirty = true;
+      this.canvas.requestRenderAll();
+    },
+    _restoreTextEditorTarget() {
+      const target = this._textEditorTargetVisibility;
+      this._textEditorTargetVisibility = null;
+      if (!target || !this.canvas?.getObjects().includes(target.object)) return;
+      target.object.set({
+        visible: target.visible,
+        hasBorders: target.hasBorders,
+        hasControls: target.hasControls,
+      });
+      target.object.dirty = true;
+      this.canvas.requestRenderAll();
+    },
+    _emitTextEditorState() {
+      this.$emit('text-editor-state', {
+        open: this.textEditor.visible,
+        creating: this.textEditor.creating,
+        style: this.textEditor.visible ? { ...this.textEditor.style } : null,
+        formatState: { ...this.textEditor.formatState },
+      });
+    },
+    _openTextEditor({ point = null, object = null } = {}) {
+      if (!this._boardLifecycle.isReady() || this.textEditor.visible) return false;
+      const creating = !object;
+      if (creating && (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y))) return false;
+      let document = emptyEditorDocument();
+      let style = {
+        ...DEFAULT_TEXT_STYLE,
+        ...(creating ? this.newTextStyle : {}),
+        fontWeight: 400,
+        fontStyle: 'normal',
+        underline: false,
+        linethrough: false,
+        overline: false,
+        lineHeight: 1.25,
+        charSpacing: 0,
+        textAlign: 'left',
+        fill: this.activeInk,
+      };
+      let width = RICH_TEXT_DEFAULT_WIDTH;
+      let inkMode = this.inkMode;
+
+      if (!creating) {
+        if (!this._boardObjectPolicy.isText(object) || !this.canvas.getObjects().includes(object)) return false;
+        let semantic;
+        try {
+          semantic = readSemanticBoardObject(object, { boardObjectPolicy: this._boardObjectPolicy });
+        } catch (error) {
+          console.error('Text could not be opened for editing.', error);
+          return false;
+        }
+        document = isStructuredTextDocument(semantic.textDocument)
+          ? textDocumentToEditorDocument(semantic.textDocument)
+          : legacyTextToEditorDocument(semantic.text);
+        style = {
+          fontSize: semantic.fontSize ?? DEFAULT_TEXT_STYLE.fontSize,
+          fontFamily: semantic.fontFamily || DEFAULT_TEXT_STYLE.fontFamily,
+          fontWeight: semantic.fontWeight ?? 400,
+          fontStyle: semantic.fontStyle || 'normal',
+          underline: semantic.underline === true,
+          linethrough: semantic.linethrough === true,
+          overline: semantic.overline === true,
+          lineHeight: semantic.lineHeight ?? 1.25,
+          charSpacing: semantic.charSpacing ?? 0,
+          textAlign: semantic.textAlign || 'left',
+          fill: semantic.fill || this.boardThemeConfig.defaultInk,
+        };
+        const existingWidth = semantic.width ?? (object.isType?.('Textbox') ? object.width : RICH_TEXT_DEFAULT_WIDTH);
+        width = Number.isFinite(existingWidth) && existingWidth > 0 ? existingWidth : RICH_TEXT_DEFAULT_WIDTH;
+        inkMode = semantic.mathboardInkMode || INK_MODE_AUTO;
+        point = { x: object.left, y: object.top };
+      }
+
+      const position = this._textEditorPosition({ point, object, width });
+      if (!position) return false;
+      const initialMarks = creating
+        ? { bold: Boolean(this.newTextMarks.bold), italic: Boolean(this.newTextMarks.italic), underline: Boolean(this.newTextMarks.underline) }
+        : { bold: false, italic: false, underline: false };
+      this._textEditorTarget = object ? toRaw(object) : null;
+      this._textEditorAnchor = point ? { x: point.x, y: point.y } : null;
+      this.textEditor = {
+        ...this.textEditor,
+        visible: true,
+        session: this.textEditor.session + 1,
+        content: document,
+        initialContent: structuredClone(document),
+        style,
+        initialStyle: { ...style },
+        position,
+        width,
+        inkMode,
+        initialInkMode: inkMode,
+        initialMarks,
+        formatState: { ...initialMarks },
+        creating,
+        busy: false,
+      };
+      if (creating) {
+        this.canvas.discardActiveObject();
+        trackEvent(ANALYTICS_EVENTS.TEXT_CREATION_STARTED);
+        this.$emit('text-creation-started');
+      } else {
+        this._suppressTextEditorTarget();
+        this._hideSelectionPanel();
+        trackEvent(ANALYTICS_EVENTS.TEXT_EDIT_STARTED);
+      }
+      this._emitTextEditorState();
+      return true;
+    },
+    openTextEditor(object) {
+      return this._openTextEditor({ object: toRaw(object) });
+    },
+    openTextEditorAt(point) {
+      return this._openTextEditor({ point });
+    },
+    onTextFormatState(formatState) {
+      this.textEditor.formatState = { ...formatState };
+      this._emitTextEditorState();
+    },
+    toggleTextFormat(name) {
+      return this.$refs.richTextEditor?.toggleMark(name) || false;
+    },
+    finishTextEditing() {
+      this.$refs.richTextEditor?.confirm();
+    },
+    async confirmTextEditing(editorDocument) {
+      if (!this.textEditor.visible || this.textEditor.busy) return false;
+      this.textEditor.busy = true;
+      const creating = this.textEditor.creating;
+      const target = this._textEditorTarget;
+      const anchor = this._textEditorAnchor;
+      const width = this.textEditor.width;
+      const style = { ...this.textEditor.style };
+      const inkMode = this.textEditor.inkMode;
+      const reopen = async () => {
+        this.textEditor.visible = true;
+        this.textEditor.busy = false;
+        this._emitTextEditorState();
+        await this.$nextTick();
+        this.$refs.richTextEditor?.focus();
+      };
+
+      let textDocument;
+      let text;
+      let currentEditorDocument;
+      try {
+        currentEditorDocument = editorDocument
+          || this.$refs.richTextEditor?.getJSON()
+          || emptyEditorDocument();
+        this.textEditor.content = currentEditorDocument;
+        textDocument = textDocumentFromEditorDocument(
+          currentEditorDocument,
+        );
+        text = textDocumentToPlainText(textDocument);
+      } catch (error) {
+        console.error('Text content is invalid.', error);
+        await reopen();
+        return false;
+      }
+
+      const contentUnchanged = JSON.stringify(currentEditorDocument)
+        === JSON.stringify(this.textEditor.initialContent);
+      const styleUnchanged = JSON.stringify(style) === JSON.stringify(this.textEditor.initialStyle);
+      const inkUnchanged = inkMode === this.textEditor.initialInkMode;
+      if (!creating && target && contentUnchanged && styleUnchanged && inkUnchanged) {
+        this.textEditor.visible = false;
+        this.textEditor.busy = false;
+        await this.$nextTick();
+        this._restoreTextEditorTarget();
+        this._textEditorTarget = null;
+        this._textEditorAnchor = null;
+        this._emitTextEditorState();
+        this.refreshSelectionPanel();
+        this.$emit('text-editing-completed', { created: false });
+        return true;
+      }
+
+      this.textEditor.visible = false;
+      this._emitTextEditorState();
+      try {
+        const controller = this._ensureBoardController('ui');
+        if (!text.trim()) {
+          if (creating) {
+            trackEvent(ANALYTICS_EVENTS.TEXT_CREATION_CANCELLED);
+          } else if (target && this.canvas.getObjects().includes(target)) {
+            await controller.delete(getMathBoardObjectId(target));
+          }
+        } else {
+          const content = {
+            text,
+            textDocument,
+            width,
+            ...style,
+            mathboardInkMode: inkMode,
+          };
+          if (creating) {
+            await controller.create({
+              type: 'text',
+              ...content,
+              left: anchor.x,
+              top: anchor.y,
+              originX: 'left',
+              originY: 'top',
+            }, { select: true });
+          } else {
+            await controller.update(getMathBoardObjectId(target), content, { select: true });
+          }
+        }
+      } catch (error) {
+        console.error('Text could not be saved.', error);
+        await reopen();
+        return false;
+      }
+
+      this._textEditorTarget = null;
+      this._restoreTextEditorTarget();
+      this._textEditorAnchor = null;
+      this.textEditor.busy = false;
+      this.canvas.requestRenderAll();
+      this.refreshSelectionPanel();
+      this.$emit('text-editing-completed', { created: creating });
+      return true;
     },
     isBoardEmpty() {
       return !this.canvas || this.canvas.getObjects().length === 0;
@@ -791,7 +1125,7 @@ export default {
     async _buildFormulaFromSemanticSpec(spec) {
       return buildFormulaFromSemanticSpec(spec, {
         defaultInk: this.boardThemeConfig.defaultInk,
-        render: ({ latex, position, ink }) => this._buildFormulaObject({ latex, ink }, position),
+        render: ({ latex, position, ink, padding }) => this._buildFormulaObject({ latex, ink, padding }, position),
       });
     },
     async _materializeStamp(encoded) {
@@ -856,6 +1190,14 @@ export default {
           if (object.mathboardInkMode !== INK_MODE_FIXED) {
             object.mathboardInkMode = INK_MODE_AUTO;
             this._formulaRenderer.syncInk(object, this.boardThemeConfig);
+          }
+          return;
+        }
+
+        if (this._boardObjectPolicy.isText(object)) {
+          if (object.mathboardInkMode !== INK_MODE_FIXED && typeof object.applyInk === 'function') {
+            object.mathboardInkMode = INK_MODE_AUTO;
+            object.applyInk(ink);
           }
           return;
         }
@@ -932,8 +1274,6 @@ export default {
     _resetHistory() {
       this._boardHistory.reset();
       this._pendingTransform = null;
-      this._pendingText = null;
-      this._textInsertion?.reset();
     },
     _clearBoardContents() {
       if (!this.canvas) return;
@@ -1040,10 +1380,15 @@ export default {
       this.canvas.isDrawingMode = false;
       this.canvas.selection = true;
       this.setObjectsSelectable(true);
-      this._textInsertion.activate();
+      this.canvas.on('mouse:down', this.requestTextEditor);
     },
     disableTextInsertion() {
-      this._textInsertion.deactivate();
+      this.canvas.off('mouse:down', this.requestTextEditor);
+    },
+    requestTextEditor(opt) {
+      if (this.selectedTool !== 'font' || opt.target || this.textEditor.visible) return false;
+      const point = opt.scenePoint || this.canvas.getScenePoint(opt.e);
+      return this.openTextEditorAt(point);
     },
     enableFormulaInsertion() {
       this.canvas.isDrawingMode = false;
@@ -1085,6 +1430,7 @@ export default {
           position,
           ink: formulaData.ink || this.boardThemeConfig.defaultInk,
           inkIsLight: this.boardThemeConfig.inkIsLight,
+          padding: formulaData.padding,
         });
       } catch (error) {
         console.error("Formula rendering failed", error);
@@ -1163,7 +1509,7 @@ export default {
     finishDrawingShape() { return this._shapeGesture?.finish(this.selectedTool === 'shapes') || false; },
     createShape(x, y) { return this._shapeGesture?.createShape(x, y) || null; },
     addText(opt) {
-      return this._textInsertion?.start(opt) || false;
+      return this.requestTextEditor(opt);
     },
     /**
      * Mirror the active selection into the toolbar palette. Automatic ink
@@ -1202,9 +1548,13 @@ export default {
     },
     isTextEditing() {
       const active = this.canvas?.getActiveObject();
-      return Boolean(active && active.isEditing);
+      return this.textEditor.visible || Boolean(active && active.isEditing);
     },
     exitTextEditing() {
+      if (this.textEditor.visible) {
+        this.finishTextEditing();
+        return true;
+      }
       const active = this.canvas?.getActiveObject();
       if (!active?.isEditing) return false;
       active.exitEditing();
@@ -1267,7 +1617,6 @@ export default {
     _runHistory(direction) {
       if (!this.canvas) return null;
       this._pendingTransform = null;
-      this._pendingText = null;
       const command = direction === "undo" ? this._boardHistory.undo() : this._boardHistory.redo();
       return command;
     },
@@ -1301,32 +1650,13 @@ export default {
         this._hideSelectionPanel();
       }
       if (this._boardHistory.isSuspended() || !transform || !transform.target) return;
-      // Native IText editing can start on mouse-down before Fabric announces
-      // the same click as a transform. Keep the edit's history snapshot.
       if (transform.target.isEditing) return;
-      // A text edit commits on exit, before a later drag can start. Drop a
-      // snapshot left behind by an edit that did not change the text.
-      this._pendingText = null;
       const includeGeometry = isGeometryHandleTransform(transform);
       this._pendingTransform = gestureObjects(transform.target).map((object) => ({
         object,
         includeGeometry,
         before: snapshotObject(object, { includeGeometry })
       }));
-    },
-    onTextEditingEntered({ target }) {
-      this._hideSelectionPanel();
-      if (!target || this._textInsertion?.owns(target)) return;
-      this._pendingText = { object: target, before: snapshotObject(target) };
-      trackEvent(ANALYTICS_EVENTS.TEXT_EDIT_STARTED);
-    },
-    onTextEditingExited({ target }) {
-      const pending = this._pendingText;
-      // Fabric emits no object:modified event when an edit leaves the snapshot unchanged.
-      if (pending?.object === target && snapshotsEqual(pending.before, snapshotObject(target))) {
-        this._pendingText = null;
-      }
-      this.refreshSelectionPanel();
     },
     onObjectModified(opt) {
       this._selectionGesture = false;
@@ -1348,15 +1678,6 @@ export default {
           return;
         }
 
-        const pendingText = this._pendingText;
-        if (!pendingText || pendingText.object !== opt.target) return;
-        this._pendingText = null;
-        const after = snapshotObject(opt.target);
-        if (snapshotsEqual(pendingText.before, after)) return;
-        if (this._boardHistory.record({
-          type: 'modify',
-          entries: [{ object: opt.target, before: pendingText.before, after }]
-        })) this._recordUiOperation({ kind: 'text_edit' });
       } finally {
         this.refreshSelectionPanel();
       }
@@ -1372,6 +1693,7 @@ export default {
       if (nextZoom === currentZoom) return;
       this.canvas.zoomToPoint(this.canvas.getViewportPoint(event), nextZoom);
       this.canvas.requestRenderAll();
+      this._repositionTextEditor();
       this.refreshSelectionPanel();
       this.$emit('zoom-changed', nextZoom);
     },
@@ -1381,6 +1703,7 @@ export default {
       if (newZoom > 5) return; // Limite massimo di zoom
       this.canvas.setZoom(newZoom);
       this.canvas.requestRenderAll();
+      this._repositionTextEditor();
       this.refreshSelectionPanel();
     },
     zoomOut() {
@@ -1389,6 +1712,7 @@ export default {
       if (newZoom < 0.1) return; // Limite minimo di zoom
       this.canvas.setZoom(newZoom);
       this.canvas.requestRenderAll();
+      this._repositionTextEditor();
       this.refreshSelectionPanel();
     },
     resetZoom() {
@@ -1396,6 +1720,7 @@ export default {
       this.canvas.viewportTransform[4] = 0; // Reset pan X
       this.canvas.viewportTransform[5] = 0; // Reset pan Y
       this.canvas.requestRenderAll();
+      this._repositionTextEditor();
       this.refreshSelectionPanel();
     },
     getZoom() {
@@ -1424,8 +1749,6 @@ export default {
       this.canvas.on('object:added', this.configureObjectHitTesting);
       this.canvas.on('before:transform', this.onBeforeTransform);
       this.canvas.on('object:modified', this.onObjectModified);
-      this.canvas.on('text:editing:entered', this.onTextEditingEntered);
-      this.canvas.on('text:editing:exited', this.onTextEditingExited);
 
       this.canvas.on('selection:created', this.onSelectionChanged);
       this.canvas.on('selection:updated', this.onSelectionChanged);
@@ -1437,9 +1760,8 @@ export default {
       this.canvas.on('mouse:dblclick', (opt) => {
         if (this.selectedTool === 'graph') return;
         const target = opt.target;
-        if (target && target.isType(...FILL_INK_TYPES) && target.editable) {
-          target.enterEditing();
-          target.selectAll();
+        if (this._boardObjectPolicy.isText(target)) {
+          this.openTextEditor(target);
         } else if (this._boardObjectPolicy.isPlot(target)) {
           this.requestPlotEdit(target);
         } else if (target && this._boardObjectPolicy.isFormula(target)) {
@@ -1493,27 +1815,6 @@ export default {
         },
       });
       this._panGesture.enableMiddleMouse();
-      this._textInsertion = new TextInsertionSession({
-        canvas: this.canvas,
-        getInk: () => this.activeInk,
-        getInkMode: () => this.inkMode,
-        getTextStyle: () => this.newTextStyle,
-        scheduleFocus: async (callback) => { await this.$nextTick(); callback(); },
-        onStarted: () => {
-          trackEvent(ANALYTICS_EVENTS.TEXT_CREATION_STARTED);
-          this.$emit('text-creation-started');
-        },
-        onCancelled: (text) => {
-          this._boardHistory.removeRetained(text);
-          trackEvent(ANALYTICS_EVENTS.TEXT_CREATION_CANCELLED);
-        },
-        onCommitted: (text) => {
-          if (this._recordAdd(text)) {
-            this._recordUiOperation({ kind: 'create', objectKinds: ['text'] });
-          }
-        },
-        onComplete: () => this.$emit('text-editing-completed'),
-      });
       this.initializeBrush();
       this.setBackgroundPattern();
       this.applySelectionChrome();
@@ -1569,11 +1870,11 @@ export default {
     });
   },
   beforeUnmount() {
+    this._restoreTextEditorTarget();
     this._boardLifecycle.dispose();
     this.disablePlotInsertion();
     this._clearGeometryEditing();
     this._shapeGesture?.dispose();
-    this._textInsertion?.dispose();
     this._panGesture?.dispose();
     this.$refs.boardRoot.removeEventListener('wheel', this.onWheelZoom);
     this._boardResizeObserver?.disconnect();
@@ -1587,8 +1888,6 @@ export default {
     this.canvas.off('path:created', this.onPathCreated);
     this.canvas.off('before:transform', this.onBeforeTransform);
     this.canvas.off('object:modified', this.onObjectModified);
-    this.canvas.off('text:editing:entered', this.onTextEditingEntered);
-    this.canvas.off('text:editing:exited', this.onTextEditingExited);
     this.canvas.off('selection:created', this.onSelectionChanged);
     this.canvas.off('selection:updated', this.onSelectionChanged);
     this.canvas.off('selection:cleared', this.onSelectionCleared);
@@ -1649,12 +1948,6 @@ export default {
           this.canvas.isDrawingMode = false;
           this.canvas.selection = true;
           this.setObjectsSelectable(true);
-          // Keep text objects editable
-          this.canvas.forEachObject((obj) => {
-            if (obj.isType(...FILL_INK_TYPES)) {
-              obj.editable = true;
-            }
-          });
           break;
         case 'pan':
           this.enablePanning();

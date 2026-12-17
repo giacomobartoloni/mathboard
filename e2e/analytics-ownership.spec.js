@@ -19,6 +19,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { test, expect } from '@playwright/test'
 import { gotoBoard } from './fixtures.js'
+import { getTextEditor } from './helpers/text.js'
 import { selectTool, selectShape, clickUndo, clickRedo, insertStamp } from './helpers/board.js'
 import { clickOnCanvas, dragOnCanvas, getBoardState, waitForState } from './helpers/canvas.js'
 
@@ -108,8 +109,9 @@ test('text commit and stamp insertion report approved categories once', async ({
 
   await selectTool(page, 'Text')
   await clickOnCanvas(page, { x: 320, y: 220 })
-  const textarea = page.locator('textarea').first()
-  await textarea.fill('example')
+  const editor = getTextEditor(page)
+  await expect(editor).toBeAttached()
+  await editor.fill('example')
   await page.keyboard.press('Escape')
   await waitForState(page, (s) => s.objects.some((o) => o.text === 'example'))
   await insertStamp(page, 'Cartesian plane')

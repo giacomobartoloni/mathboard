@@ -63,6 +63,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
         :board-theme="boardTheme"
         :selected-color="selectedColor"
         :new-text-style="newTextStyle"
+        :new-text-marks="newTextMarks"
         :selection-panel-suspended="showPlotModal || showFormulaModal || showShareStampModal || showBoardSharePanel"
         ref="drawBoardRef"
         @request-formula="onRequestFormula"
@@ -71,6 +72,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
         @request-plot="onOpenPlot"
         @text-creation-started="isCreatingText = true"
         @text-editing-completed="onTextEditingCompleted"
+        @text-editor-state="onTextEditorState"
         @shape-drawing-completed="onShapeDrawingCompleted"
         @zoom-changed="updateZoomLevel"
         @selection-color="onSelectionColor"
@@ -91,7 +93,9 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
         @insert-kit="onInsertKit"
       />
       <TextStyleControls v-if="textStyle && !boardControlsInert" :text-style="textStyle"
-        :is-typing="isCreatingText" @text-style="onTextStyle" />
+        :is-typing="isCreatingText" :is-editing="textEditorState.open"
+        :format-state="formatState" @text-style="onTextStyle"
+        @format-text="onToggleTextFormat" @finish="drawBoardRef?.finishTextEditing()" />
 
     </div>
     <Transition name="library-sidebar" @after-leave="restoreLibrarySidebarFocus">
@@ -168,7 +172,7 @@ import MathBoardWordmark from './components/MathBoardWordmark.vue'
 import LibrarySidebar from './components/LibrarySidebar.vue'
 import ToolsPanel from './components/ToolsPanel.vue'
 import TextStyleControls from './components/TextStyleControls.vue'
-import { DEFAULT_TEXT_STYLE } from './board/interactions/TextInsertionSession.js'
+import { DEFAULT_TEXT_STYLE, DEFAULT_TEXT_MARKS } from './board/text/defaults.js'
 // Deferred until opened: FormulaModal brings the KaTeX preview renderer.
 const FormulaModal = defineAsyncComponent(() => import('./components/FormulaModal.vue'))
 const PlotModal = defineAsyncComponent(() => import('./components/PlotModal.vue'))
@@ -262,6 +266,16 @@ export default {
     ))
     const mainInkIsLight = computed(() => boardThemeConfig.value.inkIsLight)
     const onColorSelected = (value, options = {}) => {
+      if (textEditorState.value.open) {
+        const fill = value === null ? boardThemeConfig.value.defaultInk : normalizeHexColor(value)
+        if (!fill) return
+        selectedColor.value = value === null ? null : fill
+        drawBoardRef.value?.onTextStyle({
+          fill,
+          mathboardInkMode: value === null ? 'auto' : 'fixed',
+        })
+        return
+      }
       if (value === null) {
         selectedColor.value = null
         drawBoardRef.value?.recolorSelection(null, options)
@@ -281,14 +295,46 @@ export default {
     const selectedTextStyle = ref(null)
     const selectedTool = ref('select')
     const newTextStyle = ref({ ...DEFAULT_TEXT_STYLE })
+    const newTextMarks = ref({ ...DEFAULT_TEXT_MARKS })
     const isCreatingText = ref(false)
-    const textStyle = computed(() => selectedTool.value === 'font' ? newTextStyle.value : selectedTextStyle.value)
+    const textEditorState = ref({ open: false, creating: false, style: null,
+      formatState: { bold: false, italic: false, underline: false } })
+    const textStyle = computed(() => {
+      if (!textEditorState.value.open) {
+        return selectedTool.value === 'font' ? newTextStyle.value : selectedTextStyle.value
+      }
+      const style = textEditorState.value.style
+      const format = textEditorState.value.formatState
+      if (!format.hasTextSelection) return style
+      return {
+        ...style,
+        fontFamily: format.fontFamilyMixed ? null : format.fontFamily,
+        fontSize: format.fontSizeMixed ? null : format.fontSize,
+      }
+    })
+    const formatState = computed(() => textEditorState.value.open
+      ? textEditorState.value.formatState : newTextMarks.value)
+    const onTextEditorState = (state) => { textEditorState.value = state }
     const onTextStyle = (patch) => {
-      if (selectedTool.value === 'font') {
+      if (selectedTool.value === 'font' && !textEditorState.value.open) {
         newTextStyle.value = { ...newTextStyle.value, ...patch }
-      } else {
+      }
+      if (textEditorState.value.open || selectedTool.value !== 'font') {
         drawBoardRef.value?.onTextStyle(patch)
       }
+    }
+    const onToggleTextFormat = (name) => {
+      if (textEditorState.value.open) {
+        drawBoardRef.value?.toggleTextFormat(name)
+        return
+      }
+      if (selectedTool.value === 'font') {
+        newTextMarks.value = { ...newTextMarks.value, [name]: !newTextMarks.value[name] }
+        return
+      }
+      if (!selectedTextStyle.value) return
+      drawBoardRef.value?.editSelection()
+      nextTick(() => drawBoardRef.value?.toggleTextFormat(name))
     }
     const spacePan = createTemporaryPanController({
       getTool: () => selectedTool.value,
@@ -810,10 +856,9 @@ export default {
       trackEvent(ANALYTICS_EVENTS.FORMULA_ASSIST_USED, metadata)
     }
 
-    const onTextEditingCompleted = () => {
+    const onTextEditingCompleted = ({ created = false } = {}) => {
       isCreatingText.value = false
-      // Auto-switch to select tool after text editing
-      selectedTool.value = 'select'
+      if (created && selectedTool.value === 'font') selectedTool.value = 'select'
     }
 
     const onShapeDrawingCompleted = () => {
@@ -877,9 +922,14 @@ export default {
       selectedShape,
       selectedTextStyle,
       newTextStyle,
+      newTextMarks,
       isCreatingText,
+      textEditorState,
       textStyle,
+      formatState,
       onTextStyle,
+      onTextEditorState,
+      onToggleTextFormat,
       drawBoardRef,
       fullscreenRootRef,
       showPlotModal, editingPlotSpec, plotBusy, plotError, onOpenPlot, onEditPlot, onSubmitPlot, closePlotModal,

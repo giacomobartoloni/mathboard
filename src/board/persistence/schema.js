@@ -19,6 +19,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { validatePlotSpec } from '../../plots/plotSpec.js'
 import { hasValidShapeGeometry, invalidPathField } from '../objects/shapeGeometry.js'
+import { validateTextDocument } from '../text/document.js'
 
 import { BOARD_SEMANTIC_TYPES as BOARD_OBJECT_TYPES, STYLE_KEYS, TRANSFORM_KEYS } from '../objects/constants.js'
 
@@ -92,6 +93,11 @@ function assertOptionalString(node, key, path) {
       `Expected a string at ${path}.${key}.`,
     )
   }
+}
+
+function assertOptionalFontWeight(node, path) {
+  if (node.fontWeight === undefined || node.fontWeight === null || typeof node.fontWeight === 'string') return
+  assertFiniteNumber(node.fontWeight, `${path}.fontWeight`)
 }
 
 function assertOptionalBoolean(node, key, path) {
@@ -227,10 +233,16 @@ function validateNode(node, path, depth, seenIds, counters) {
       if (node.text.length > BOARD_TEXT_MAX_LENGTH) {
         throw new BoardDocumentError(BOARD_DOCUMENT_ERROR_CODES.TOO_LARGE)
       }
+      if (node.textDocument !== undefined) {
+        try { validateTextDocument(node.textDocument) }
+        catch (cause) {
+          throw new BoardDocumentError(BOARD_DOCUMENT_ERROR_CODES.INVALID, cause.message)
+        }
+      }
       assertOptionalFiniteNumber(node, 'width', path)
       assertOptionalFiniteNumber(node, 'fontSize', path)
       assertOptionalString(node, 'fontFamily', path)
-      assertOptionalString(node, 'fontWeight', path)
+      assertOptionalFontWeight(node, path)
       assertOptionalString(node, 'fontStyle', path)
       assertOptionalString(node, 'textAlign', path)
       assertOptionalFiniteNumber(node, 'lineHeight', path)

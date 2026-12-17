@@ -14,6 +14,7 @@ import { z } from 'zod'
 import { validateViewerEvent } from '../src/analytics/mcp.js'
 import { BOARD_CONTROLLER_ERROR_CODES as C } from '../src/board/BoardControllerError.js'
 import { PLOT_COLORS } from '../src/plots/plotSpec.js'
+import { isValidTextFontFamily } from '../src/board/text/document.js'
 import {
   createWorkingBoard,
   mutateWorkingBoard,
@@ -54,14 +55,54 @@ const rectSpec = z.object({
   mathboardInkMode: inkMode.optional(),
 }).strict()
 
+const textStyleAttrs = z.object({
+  fontFamily: z.string().max(128).refine(isValidTextFontFamily).optional(),
+  fontSize: z.number().finite().gt(0).max(100_000).optional(),
+}).strict().refine(attrs => Object.keys(attrs).length > 0)
+const textMark = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('bold') }).strict(),
+  z.object({ type: z.literal('italic') }).strict(),
+  z.object({ type: z.literal('underline') }).strict(),
+  z.object({ type: z.literal('textStyle'), attrs: textStyleAttrs }).strict(),
+])
+const textMarks = z.array(textMark).max(8)
+const inlineTextNode = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('text'), text: z.string().max(100_000), marks: textMarks.optional() }).strict(),
+  z.object({ type: z.literal('hardBreak') }).strict(),
+  z.object({ type: z.literal('inlineMath'), latex: z.string().min(1).max(10_000) }).strict(),
+  z.object({ type: z.literal('literalDollar'), marks: textMarks.optional() }).strict(),
+])
+const textParagraph = z.object({ type: z.literal('paragraph'), content: z.array(inlineTextNode).max(4_000) }).strict()
+const textHeading = z.object({
+  type: z.literal('heading'),
+  attrs: z.object({ level: z.union([z.literal(1), z.literal(2)]) }).strict(),
+  content: z.array(inlineTextNode).max(4_000),
+}).strict()
+const textBlockMath = z.object({ type: z.literal('blockMath'), latex: z.string().min(1).max(10_000) }).strict()
+const textListItem = z.object({
+  type: z.literal('listItem'),
+  content: z.array(z.discriminatedUnion('type', [textParagraph, textHeading, textBlockMath])).min(1).max(1000),
+}).strict()
+const textBlock = z.discriminatedUnion('type', [
+  textParagraph,
+  textHeading,
+  textBlockMath,
+  z.object({ type: z.literal('bulletList'), content: z.array(textListItem).min(1).max(1000) }).strict(),
+  z.object({ type: z.literal('orderedList'), content: z.array(textListItem).min(1).max(1000) }).strict(),
+])
+const textDocument = z.object({
+  version: z.literal(1),
+  document: z.object({ type: z.literal('doc'), content: z.array(textBlock).max(4_000) }).strict(),
+}).strict()
 const textSpec = z.object({
   type: z.literal('text'), ...createPosition,
-  text: z.string().max(5000),
+  text: z.string().max(5000).optional(),
+  textDocument: textDocument.optional(),
   fontSize: z.number().finite().gt(0).max(100000).optional(),
   fontFamily: z.string().max(128).optional(),
   width: z.number().finite().gt(0).max(100000).optional(),
   fill: paint.optional(), mathboardInkMode: inkMode.optional(),
-}).strict()
+}).strict().refine(spec => spec.text !== undefined || spec.textDocument !== undefined)
 
 const formulaSpec = z.object({
   type: z.literal('formula'), ...createPosition,
@@ -93,6 +134,7 @@ const createSpec = z.discriminatedUnion('type', [rectSpec, textSpec, formulaSpec
 const boardPatch = z.object({
   ...position,
   text: z.string().max(5000).optional(),
+  textDocument: textDocument.optional(),
   fontSize: z.number().finite().gt(0).max(100000).optional(),
   fontFamily: z.string().max(128).optional(),
   latex: z.string().min(1).max(2048).optional(),
@@ -275,6 +317,20 @@ export function createRemoteMcpServer(env, requestUrl, {
     _meta: modelTool(),
   }, async () => modelSuccess({
     supportedTypes: ['text', 'formula', 'rect', 'plot'],
+    richTextFormat: {
+      version: 1,
+      styleMark: { type: 'textStyle', attrs: { fontFamily: 'serif', fontSize: 48 } },
+      example: {
+        type: 'text',
+        fontFamily: 'Arial',
+        fontSize: 32,
+        textDocument: { version: 1, document: { type: 'doc', content: [{ type: 'paragraph', content: [
+          { type: 'text', text: 'Default ' },
+          { type: 'text', text: 'styled', marks: [{ type: 'textStyle', attrs: { fontFamily: 'serif', fontSize: 48 } }] },
+        ] }] } },
+      },
+      note: 'Text style marks apply fontFamily and fontSize to individual text runs. textDocument is the saved source. The plain text field is a compatibility projection.',
+    },
     commands: ['create working board', 'create many', 'update', 'delete', 'observe', 'show board', 'publish share'],
     mutationRule: 'Every mutation requires the working-board capability and the expected committed version.',
     viewerRule: 'The embedded viewer is read-only. Refresh before publishing a changed working board.',

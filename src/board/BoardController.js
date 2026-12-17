@@ -26,6 +26,7 @@ import { normalizeExplicitPaint, normalizeUpdatePaint } from './objects/normaliz
 import { readSemanticBoardObject, toBoardDocumentNode } from './objects/serialize.js'
 import { validateCreateSpec, validateObjectPatch } from './objects/validateCreateSpec.js'
 import { TRANSFORM_KEYS } from './objects/constants.js'
+import { legacyTextToEditorDocument, textDocumentFromEditorDocument } from './text/document.js'
 import { snapshotObject, snapshotsEqual, applySnapshot } from '../history/commandLog.js'
 import { serializeBoardState } from './observe/serializeBoardState.js'
 import { withPlotStatus } from './observe/publicPlotStatus.js'
@@ -40,6 +41,18 @@ function findNode(nodes, id) {
     if (child) return child
   }
   return null
+}
+
+/** Promote non-empty string specs to the structured model; persisted legacy nodes bypass this path. */
+function normalizeCreatedText(spec) {
+  if (spec.type === 'group') {
+    return { ...spec, objects: spec.objects.map(normalizeCreatedText) }
+  }
+  if (spec.type !== 'text' || spec.textDocument || !spec.text) return spec
+  return {
+    ...spec,
+    textDocument: textDocumentFromEditorDocument(legacyTextToEditorDocument(spec.text)),
+  }
 }
 
 /** Canvas-bound local application API. Mutations commit through the injected history boundary. */
@@ -201,7 +214,7 @@ export class BoardController {
     try { specs = structuredClone(specs) } catch (cause) {
       throw new BoardControllerError(C.INVALID_SPEC, 'Cannot clone object spec.', { cause })
     }
-    specs = specs.map(spec => normalizeExplicitPaint(normalizeCreateOrigins(spec)))
+    specs = specs.map(spec => normalizeExplicitPaint(normalizeCreateOrigins(normalizeCreatedText(spec))))
     const objects = await this._materialize(specs)
     try {
       if (this._canvas() !== canvas || (lease && !this._lifecycle.assertCurrent(lease))) {
@@ -243,6 +256,10 @@ export class BoardController {
     const object = this._target(canvas, id)
     validateObjectPatch(patch, this._policy.kindOf(object))
     patch = structuredClone(patch)
+    if (this._policy.isText(object) && object.textDocument
+      && typeof patch.text === 'string' && !('textDocument' in patch)) {
+      patch.textDocument = textDocumentFromEditorDocument(legacyTextToEditorDocument(patch.text))
+    }
     const hasPaint = 'fill' in patch || 'stroke' in patch
     patch = normalizeUpdatePaint(patch, this._policy.kindOf(object))
     if (this._policy.isPlot(object)) {
@@ -260,6 +277,14 @@ export class BoardController {
         if (Object.keys(patch).every((key) => patch[key] === current[key])) return current
         return this._replaceFormula(canvas, object, patch, options)
       }
+    }
+    const textContentKeys = ['text', 'textDocument', 'width', 'fill', 'mathboardInkMode',
+      'fontSize', 'fontFamily', 'fontWeight', 'fontStyle', 'textAlign', 'lineHeight', 'charSpacing',
+      'underline', 'linethrough', 'overline']
+    if (this._policy.isText(object)
+      && (object.textDocument || 'textDocument' in patch)
+      && Object.keys(patch).some(key => textContentKeys.includes(key))) {
+      return this._replaceText(canvas, object, patch, options)
     }
     if (this._policy.isActiveSelection(object.group)) canvas.discardActiveObject()
     const before = snapshotObject(object)
@@ -317,6 +342,55 @@ export class BoardController {
         () => { if (selected) canvas.setActiveObject(existing) },
       ]), { type: 'replace', index, removed: existing, added: next }, () => this._readForResult(next),
       { kind: this._policy.isPlot(existing) ? 'plot_edit' : 'formula_edit' }, lease)
+      committed = true
+      return result
+    } finally {
+      if (!committed && !canvas.getObjects().includes(next)) disposeMaterializedObject(next)
+    }
+  }
+
+  async _replaceText(canvas, existing, patch, options) {
+    const lease = this._lifecycle?.capture()
+    const [next] = await this._materialize([{ ...this._read(existing), ...patch }])
+    let committed = false
+    try {
+      if (this._canvas() !== canvas || (lease && !this._lifecycle.assertCurrent(lease))) {
+        throw new BoardControllerError(C.NOT_READY, 'Board changed while rendering text.')
+      }
+      if (!canvas.getObjects().includes(existing)) {
+        throw new BoardControllerError(C.COMMIT_FAILED, 'Text changed while it was being edited.')
+      }
+      this._assertCanMutate()
+      const current = this._read(existing)
+      const transform = {}
+      for (const key of [...TRANSFORM_KEYS, 'opacity']) {
+        if (key in current) transform[key] = current[key]
+        if (key in patch) transform[key] = patch[key]
+      }
+      next.set(transform)
+      next.setCoords()
+      ensureMathBoardObjectId(next, getMathBoardObjectId(existing))
+      this._prepareCreatedObject(next, { ...current, ...patch })
+      if (snapshotsEqual(current, this._read(next))) return this._readForResult(existing)
+
+      const selected = this._selectionContains(canvas, existing)
+      if (this._policy.isActiveSelection(existing.group)) canvas.discardActiveObject()
+      const index = canvas.getObjects().indexOf(existing)
+      const result = this._commit(canvas, () => {
+        if (selected) canvas.discardActiveObject()
+        canvas.remove(existing)
+        canvas.insertAt(index, next)
+        if (canvas.getObjects().includes(existing) || !canvas.getObjects().includes(next)) {
+          throw new Error('Text replacement failed.')
+        }
+        if (selected || options.select === true) canvas.setActiveObject(next)
+      }, () => this._rollback([
+        () => { if (this._selectionContains(canvas, next)) canvas.discardActiveObject() },
+        () => canvas.remove(next),
+        () => { if (!canvas.getObjects().includes(existing)) canvas.insertAt(index, existing) },
+        () => { if (selected) canvas.setActiveObject(existing) },
+      ]), { type: 'replace', index, removed: existing, added: next }, () => this._readForResult(next),
+      { kind: 'text_edit' }, lease)
       committed = true
       return result
     } finally {
