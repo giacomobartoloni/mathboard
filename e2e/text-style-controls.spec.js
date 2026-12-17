@@ -87,6 +87,32 @@ test('text formatting buttons use the same hover feedback as drawing tools', asy
   await expect.poll(() => readHoverStyle(sizeButton)).toEqual(toolHover);
 });
 
+test('Mono applies to the whole selected object including previously styled characters', async ({ page }) => {
+  await gotoBoard(page);
+  await selectTool(page, 'Text');
+  await clickOnCanvas(page, { x: 340, y: 300 });
+  const editor = getTextEditor(page);
+  await editor.fill('dedewd');
+  await editor.selectText();
+  const formatting = page.getByRole('group', { name: 'Text formatting' });
+  await formatting.getByRole('button', { name: 'Serif', exact: true }).click();
+  await formatting.getByRole('button', { name: 'Bold', exact: true }).click();
+  await formatting.getByRole('button', { name: 'Done' }).click();
+  await waitForState(page, state => state.objects.some(object => object.text === 'dedewd'));
+  await selectTool(page, 'Select');
+  await clickOnCanvas(page, { x: 360, y: 315 });
+  const readText = () => page.evaluate(() => window.__MATHBOARD_E2E__.observeBoard().objects[0]);
+  const original = await readText();
+  expect(original.textDocument.document.content[0].content[0].marks).toContainEqual({
+    type: 'textStyle', attrs: { fontFamily: 'serif' },
+  });
+  await formatting.getByRole('button', { name: 'Mono', exact: true }).click();
+  await expect.poll(readText).toMatchObject({ fontFamily: 'monospace' });
+  expect((await readText()).textDocument.document.content[0].content[0].marks).toEqual([{ type: 'bold' }]);
+  await clickUndo(page);
+  await expect.poll(readText).toMatchObject({ textDocument: original.textDocument });
+});
+
 test('font and size controls style only the selected text range', async ({ page }) => {
   await gotoBoard(page);
   await selectTool(page, 'Text');
@@ -153,8 +179,15 @@ test('font and size controls style only the selected text range', async ({ page 
   await selectTool(page, 'Select');
   await clickOnCanvas(page, { x: persisted.left + 20, y: persisted.top + 10, clickCount: 2 });
   const reopenedEditor = getTextEditor(page);
+  await expect(reopenedEditor.locator('span').first()).toHaveCSS('font-family', 'monospace');
   const editorHtml = await reopenedEditor.evaluate(element => element.innerHTML);
   expect(editorHtml).toContain('font-size: 64px');
+  await page.keyboard.press('ArrowRight');
+  await formatting.getByRole('button', { name: 'Serif', exact: true }).click();
+  await expect(reopenedEditor.locator('p')).toHaveCSS('font-family', 'serif');
+  const largeText = reopenedEditor.locator('span').filter({ hasText: 'styled' });
+  await expect(largeText).toHaveCSS('font-family', 'serif');
+  await expect(largeText).toHaveCSS('font-size', '64px');
   await page.keyboard.press('Escape');
 });
 

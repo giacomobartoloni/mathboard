@@ -156,6 +156,23 @@ export function validateTextDocument(value) {
   return value
 }
 
+/** A font chosen for the whole object supersedes inline families only. */
+export function withoutInlineFontFamilies(textDocument) {
+  const copy = structuredClone(textDocument)
+  function visit(node) {
+    node.content?.forEach(visit)
+    if (!node.marks) return
+    node.marks = node.marks.filter(mark => {
+      if (mark.type !== TEXT_STYLE_MARK) return true
+      delete mark.attrs.fontFamily
+      return Object.keys(mark.attrs).length > 0
+    })
+    if (!node.marks.length) delete node.marks
+  }
+  visit(copy.document)
+  return copy
+}
+
 export function emptyEditorDocument() {
   return { type: 'doc', content: [{ type: 'paragraph', content: [] }] }
 }

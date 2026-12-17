@@ -129,6 +129,7 @@ import {
   textDocumentFromEditorDocument,
   textDocumentToPlainText,
   textDocumentToEditorDocument,
+  withoutInlineFontFamilies,
 } from "../board/text/document.js";
 import { readSemanticBoardObject } from "../board/objects/serialize.js";
 
@@ -772,6 +773,7 @@ export default {
           && editor?.hasTextSelection()) {
           return editor.setTextStyle(patch);
         }
+        if ('fontFamily' in patch) editor?.clearInlineFontFamilies();
         const style = { ...this.textEditor.style, ...patch };
         if ('fill' in patch && !patch.fill) style.fill = this.boardThemeConfig.defaultInk;
         this.textEditor.style = style;
@@ -784,6 +786,9 @@ export default {
         || !this.canvas.getObjects().includes(active)
         || this._boardObjectPolicy.kindOf(active) !== 'text') return false;
       try {
+        if ('fontFamily' in patch && active.textDocument) {
+          patch = { ...patch, textDocument: withoutInlineFontFamilies(toRaw(active.textDocument)) };
+        }
         await this._ensureBoardController('ui').update(getMathBoardObjectId(active), patch);
         this.refreshSelectionPanel();
         return true;

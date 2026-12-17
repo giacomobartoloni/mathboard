@@ -160,6 +160,19 @@ export default {
     hasTextSelection() {
       return this.textStyleSelectionState().hasTextSelection
     },
+    clearInlineFontFamilies() {
+      const { state, view } = this.editor
+      const { tr } = state
+      const type = state.schema.marks.textStyle
+      state.doc.descendants((node, from) => {
+        const mark = type.isInSet(node.marks)
+        if (!mark?.attrs.fontFamily) return
+        const to = from + node.nodeSize
+        tr.removeMark(from, to, type)
+        if (mark.attrs.fontSize) tr.addMark(from, to, type.create({ fontSize: mark.attrs.fontSize }))
+      })
+      if (tr.docChanged) view.dispatch(tr)
+    },
     setTextStyle(patch) {
       if (!this.editor || !this.hasTextSelection()) return false
       return this.editor.chain().focus().setTextStyle(patch).run()

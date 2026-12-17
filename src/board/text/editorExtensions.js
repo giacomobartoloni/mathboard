@@ -103,6 +103,11 @@ export const LiteralDollar = Mark.create({
   },
 })
 
+function cssFontFamily(value) {
+  if (/^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-serif|ui-sans-serif|ui-monospace|ui-rounded)$/i.test(value)) return value
+  return `"${escapeCssString(value)}"`
+}
+
 function escapeCssString(value) {
   return value.replace(/\\/gu, '\\\\').replace(/"/gu, '\\"')
 }
@@ -132,7 +137,7 @@ export const TextStyle = Mark.create({
 
   renderHTML({ mark, HTMLAttributes }) {
     const styles = []
-    if (mark.attrs.fontFamily) styles.push(`font-family: "${escapeCssString(mark.attrs.fontFamily)}"`)
+    if (mark.attrs.fontFamily) styles.push(`font-family: ${cssFontFamily(mark.attrs.fontFamily)}`)
     if (mark.attrs.fontSize) styles.push(`font-size: ${mark.attrs.fontSize}px`)
     return ['span', mergeAttributes(HTMLAttributes, { style: styles.join('; ') }), 0]
   },
