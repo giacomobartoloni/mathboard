@@ -8,6 +8,18 @@ The existing `wrangler.json` remains the standalone production configuration. Th
 
 The viewer is returned through `resources/read` at the resource URI advertised by `mathboard_show_board`, with the exact first-party resource origin. The returned HTML uses absolute asset URLs and no `<base>` element, so it remains loadable in a sandbox that rejects external base URLs. The remote Vite build uses a relative base so dynamically imported chunks and their preload dependencies resolve against the module URL. Credential-free CORS is confined to the public viewer build; the MCP endpoint has no browser CORS grant. The deployment config uses Worker-first routing for every path so disabled ingress cannot be bypassed by Cloudflare's default asset-first routing.
 
+## Glama ownership verification
+
+Keep `GET /mcp/.well-known/glama.json` available publicly without authentication or redirects. The Worker serves the fixed JSON response before the MCP ingress checks, even when MCP is disabled. Other MCP paths retain their existing controls.
+
+After an authorized deployment, check the production response without following redirects.
+
+```sh
+curl --silent --show-error --include https://mcp.mathboard.app/mcp/.well-known/glama.json
+```
+
+Confirm HTTP 200, `Content-Type: application/json`, and the configured Glama schema and claim. Keep the route in subsequent deployments for ongoing ownership verification.
+
 | Variable/binding | Meaning |
 | --- | --- |
 | `MCP_ENABLED` | Exact string `true` enables remote admission; production defaults to `false`. |
