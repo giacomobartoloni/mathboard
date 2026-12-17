@@ -140,8 +140,15 @@ mod unix {
                 while !stop_thread.load(Ordering::Relaxed) {
                     match listener.accept() {
                         Ok((mut stream, _)) => {
-                            let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
-                            let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+                            // macOS inherits the listener's nonblocking mode. Wait for
+                            // PING even if accept wins the race with the client write.
+                            let timeout = Some(Duration::from_secs(1));
+                            if stream.set_nonblocking(false).is_err()
+                                || stream.set_read_timeout(timeout).is_err()
+                                || stream.set_write_timeout(timeout).is_err()
+                            {
+                                continue;
+                            }
                             let mut request = [0; 5];
                             if stream.read_exact(&mut request).is_ok() && request == *b"PING\n" {
                                 let _ = stream.write_all(b"PONG\n");
@@ -214,6 +221,21 @@ mod unix {
             );
             drop(server);
             assert!(!socket_path(&dir).exists());
+        }
+
+        #[test]
+        fn accepts_ping_sent_after_client_connects() {
+            let dir = temp_dir();
+            let _server = ProbeServer::start_at(dir.clone()).unwrap();
+            let mut client = UnixStream::connect(socket_path(&dir)).unwrap();
+            let timeout = Some(Duration::from_secs(2));
+            client.set_read_timeout(timeout).unwrap();
+            // Leave the socket idle across several listener polls.
+            thread::sleep(Duration::from_millis(150));
+            client.write_all(b"PING\n").unwrap();
+            let mut reply = [0; 5];
+            client.read_exact(&mut reply).unwrap();
+            assert_eq!(&reply, b"PONG\n");
         }
 
         #[test]
