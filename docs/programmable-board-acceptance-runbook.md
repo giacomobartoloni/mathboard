@@ -35,14 +35,14 @@ This file is a repository-owned *test procedure*. The dated record of an actual 
 | --- | --- |
 | Stack, commands, source conventions | [`AGENTS.md`](../AGENTS.md), [`package.json`](../package.json) |
 | Bridge startup, HTTP envelope, readiness | [`docs/local-agent-dev-bridge.md`](local-agent-dev-bridge.md) |
-| Live registry and executable schemas | [`dev-agent/command-contract.js`](../dev-agent/command-contract.js), [`docs/local-agent-api-help.md`](local-agent-api-help.md) |
+| Live registry and executable schemas | [`agent/dev/command-contract.js`](../agent/dev/command-contract.js), [`docs/local-agent-api-help.md`](local-agent-api-help.md) |
 | Coordinates/origin semantics | [`docs/semantic-positioning.md`](semantic-positioning.md) |
 | Atomic deletion, one-step undo | [`docs/atomic-board-delete.md`](atomic-board-delete.md) |
 | Grouping and child identity | [`docs/programmatic-group.md`](programmatic-group.md) |
 | Measured layout, safe area | [`docs/semantic-auto-layout.md`](semantic-auto-layout.md) |
 | Bounded styles, AUTO/FIXED, Formula paint | [`docs/history-safe-styles.md`](history-safe-styles.md) |
 | Screenshot API, limits, read-only guarantee | [`docs/local-agent-visual-capture.md`](local-agent-visual-capture.md) |
-| Executable unit/browser/bridge regressions | [`tests/`](../tests/), [`e2e/`](../e2e/), [`e2e-agent/`](../e2e-agent/) |
+| Executable unit/browser/bridge regressions | [`tests/`](../tests/), [`e2e/`](../e2e/), [`agent/e2e/local/`](../agent/e2e/local/) |
 
 **Historical product gate:** `AgentWorklog/mathboard/ProductPlan.md` in the owner's Obsidian vault defines Phase 1's `create → position → group → update → visually inspect` milestone, preservation of Undo/Redo/persistence, and the requirement for visual/layout and long-ink verification. Consult the relevant Activity/specs as historical evidence, not as substitutes for current repository behavior.
 
@@ -110,9 +110,9 @@ Never hardcode historical suite counts as future requirements: the reference mer
 For targeted debugging after the full run, use the actual existing spec files, e.g.:
 
 ```bash
-npx playwright test --config playwright.agent.config.js e2e-agent/history-safe-style.spec.js
-npx playwright test --config playwright.agent.config.js e2e-agent/semantic-layout.spec.js
-npx playwright test --config playwright.agent.config.js e2e-agent/local-agent-help.spec.js
+npx playwright test --config agent/playwright.agent.config.js agent/e2e/local/history-safe-style.spec.js
+npx playwright test --config agent/playwright.agent.config.js agent/e2e/local/semantic-layout.spec.js
+npx playwright test --config agent/playwright.agent.config.js agent/e2e/local/local-agent-help.spec.js
 ```
 
 These use a self-managed agent server: ensure 5173 is free first. `npm run test:e2e` builds `dist-e2e`, which must **never** be deployed in place of production `dist/`.
@@ -381,6 +381,6 @@ Only close an Activity (`status: completed`, `completed_at`) once its **own** ex
 
 - Keep this runbook in the repository beside the API docs so code and acceptance expectations can evolve in the **same PR**. Use Git review for changes to command shapes, security boundaries or release criteria.
 - If supported methods/schema/contract change, update this document **and** executable tests; do not relax tests solely to obtain a green badge. Treat `/help` as build-specific and executable validator/controller behavior as final authority.
-- Prefer small, dedicated Playwright regressions in `e2e-agent/` or `e2e/` for bugs discovered during manual testing; keep this Markdown as the operator-facing checklist rather than a second, unmaintained test framework.
+- Prefer small, dedicated Playwright regressions in `agent/e2e/local/` or `e2e/` for bugs discovered during manual testing; keep this Markdown as the operator-facing checklist rather than a second, unmaintained test framework.
 - Preserve dated evidence and decisions in the Obsidian AgentWorklog; do not copy the owner's global agent configuration into the vault or the repository.
 - The next integration/release decision must separately verify `main` ancestry, required branch checks, human visual approval and actual deployment. This runbook does not authorize that promotion.

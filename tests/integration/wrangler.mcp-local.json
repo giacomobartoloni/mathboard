@@ -1,6 +1,6 @@
 {
   "name": "mathboard-mcp-local-test",
-  "main": "../../worker/mcpLocal.js",
+  "main": "../../agent/worker/mcpLocal.js",
   "compatibility_date": "2026-02-13",
   "compatibility_flags": ["nodejs_compat"],
   "send_metrics": false,

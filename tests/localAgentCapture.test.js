@@ -19,7 +19,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { validateCaptureRequest, planCapture, CAPTURE_LIMITS } from '../dev-agent/capture/contract.js'
+import { validateCaptureRequest, planCapture, CAPTURE_LIMITS } from '../agent/dev/capture/contract.js'
 
 const context = { width: 800, height: 600, viewportTransform: [2, 0, 0, 2, -200, 80], objects: [
   { id: 'a', bounds: { x: -20, y: 10, width: 50, height: 40 }, visible: true },
@@ -76,7 +76,7 @@ test('pixel and dimension ceilings reject huge captures before canvas allocation
 
 
 test('world bounds and clone data are read without calling live setters or changing transforms', async () => {
-  const { readCaptureScene } = await import('../dev-agent/capture/scene.js')
+  const { readCaptureScene } = await import('../agent/dev/capture/scene.js')
   const { Rect, ActiveSelection } = await import('fabric')
   const { makeControllerCanvas } = await import('./helpers/controller-canvas.js')
   const a=new Rect({left:200,top:100,width:80,height:60,angle:27,strokeWidth:4})
@@ -101,7 +101,7 @@ test('world bounds and clone data are read without calling live setters or chang
 
 
 test('readiness refuses active interactions and pending work without cleaning up editing state', async () => {
-  const { isCaptureStable, waitForCapturePaint }=await import('../dev-agent/capture/visual-capture.js')
+  const { isCaptureStable, waitForCapturePaint }=await import('../agent/dev/capture/visual-capture.js')
   const canvas={getActiveObject:()=>null}
   const stale={isEditing:false}
   const flags={pan:false,shape:false,pencil:false,transform:false,textEdit:false}
@@ -122,7 +122,7 @@ test('readiness refuses active interactions and pending work without cleaning up
 })
 
 test('capture observes app-owned Formula readiness without replacing renderer methods', async () => {
-  const { createVisualCaptureAdapter, isCaptureStable } = await import('../dev-agent/capture/visual-capture.js')
+  const { createVisualCaptureAdapter, isCaptureStable } = await import('../agent/dev/capture/visual-capture.js')
   const render = async () => null
   const renderer = { render }
   const board = {
@@ -151,7 +151,7 @@ test('disposing capture cancels a pending paint and rejects new screenshots', as
 })
 
 test('capture readiness closes for an in-progress board transition', async () => {
-  const { isCaptureStable } = await import('../dev-agent/capture/visual-capture.js')
+  const { isCaptureStable } = await import('../agent/dev/capture/visual-capture.js')
   const { BoardLifecycle } = await import('../src/board/BoardLifecycle.js')
   const lifecycle = new BoardLifecycle()
   const board = { canvas: { getActiveObject: () => null }, sessionReady: true,
@@ -166,7 +166,7 @@ test('capture readiness closes for an in-progress board transition', async () =>
 
 
 test('F033 descriptor is detached and reports exact executable limits, media and stability', async () => {
-  const {getScreenshotDescriptor}=await import('../dev-agent/capture/discovery.js')
+  const {getScreenshotDescriptor}=await import('../agent/dev/capture/discovery.js')
   const descriptor=getScreenshotDescriptor()
   assert.equal(descriptor.mutatesBoard,false)
   assert.equal(descriptor.requiresStable,true)
@@ -180,7 +180,7 @@ test('F033 descriptor is detached and reports exact executable limits, media and
 
 
 test('failed Fabric clones reject capture rather than silently dropping rendered content', async () => {
-  const {createVisualCaptureAdapter}=await import('../dev-agent/capture/visual-capture.js')
+  const {createVisualCaptureAdapter}=await import('../agent/dev/capture/visual-capture.js')
   const {Rect,Group,classRegistry}=await import('fabric')
   const {makeControllerCanvas}=await import('./helpers/controller-canvas.js')
   class FailedCaptureClone extends Rect {
@@ -200,7 +200,7 @@ test('failed Fabric clones reject capture rather than silently dropping rendered
 })
 
 test('nested rendered resources have explicit traversal and depth limits before cloning', async () => {
-  const {readCaptureScene}=await import('../dev-agent/capture/scene.js')
+  const {readCaptureScene}=await import('../agent/dev/capture/scene.js')
   const {Rect,Group}=await import('fabric')
   const {makeControllerCanvas}=await import('./helpers/controller-canvas.js')
   const root=new Group([])

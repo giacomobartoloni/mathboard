@@ -19,7 +19,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { getLocalAgentHelp } from '../dev-agent/command-contract.js'
+import { getLocalAgentHelp } from '../agent/dev/command-contract.js'
 
 test('desktop exposes exactly eleven fixed canvas methods while development retains nineteen', async () => {
   const { getDesktopBoardMethods } = await import('../src/board/agent/desktop-commands.js')

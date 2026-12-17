@@ -25,13 +25,13 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-const script = fileURLToPath(new URL('../tools/mcp-publish-to-registry.mjs', import.meta.url))
+const script = fileURLToPath(new URL('../agent/tools/mcp-publish-to-registry.mjs', import.meta.url))
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'mathboard-publish-'))
-  mkdirSync(join(root, 'tools'))
+  mkdirSync(join(root, 'agent', 'tools'), { recursive: true })
   mkdirSync(join(root, 'bin'))
-  copyFileSync(script, join(root, 'tools/mcp-publish-to-registry.mjs'))
+  copyFileSync(script, join(root, 'agent/tools/mcp-publish-to-registry.mjs'))
   writeFileSync(join(root, 'package.json'), '{"name":"mathboard","version":"1.16.0"}\n')
   writeFileSync(join(root, 'remote-mcp-server.json'), JSON.stringify({
     name: 'app.mathboard/mathboard',
@@ -46,7 +46,7 @@ function fixture() {
 }
 
 function run(root, ...args) {
-  return spawnSync(process.execPath, [join(root, 'tools/mcp-publish-to-registry.mjs'), ...args], {
+  return spawnSync(process.execPath, [join(root, 'agent/tools/mcp-publish-to-registry.mjs'), ...args], {
     encoding: 'utf8',
     env: { ...process.env, PATH: join(root, 'bin') + ':' + process.env.PATH }
   })

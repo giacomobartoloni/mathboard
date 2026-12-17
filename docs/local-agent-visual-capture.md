@@ -138,4 +138,4 @@ npm run build
 npm run assert:no-e2e-hook
 ```
 
-`e2e-agent/local-agent-capture.spec.js` exercises the real HTTP relay and attaches decoded PNGs to the Playwright report. Inspect those images in addition to checking test outcomes. The existing workspace screenshot workflow remains independent.
+`agent/e2e/local/local-agent-capture.spec.js` exercises the real HTTP relay and attaches decoded PNGs to the Playwright report. Inspect those images in addition to checking test outcomes. The existing workspace screenshot workflow remains independent.

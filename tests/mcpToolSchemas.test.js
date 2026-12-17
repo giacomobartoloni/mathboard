@@ -20,7 +20,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { generateMcpToolSchemas } from '../tools/generate-mcp-tool-schemas.mjs'
+import { generateMcpToolSchemas } from '../agent/tools/generate-mcp-tool-schemas.mjs'
 
 test('MCP catalog matches the current JS read descriptors and rejects unknown fields', async () => {
   const committed = JSON.parse(await readFile(new URL('../src-tauri/resources/mcp-tool-schemas.json', import.meta.url)))

@@ -89,7 +89,7 @@ async function assertGlamaVerification(worker, origin) {
 
 test('the production MCP configuration enables anonymous admission with isolated Previews', async () => {
   const config = JSON.parse(await readFile(candidateConfig, 'utf8'))
-  assert.equal(config.main, 'worker/mcp.js')
+  assert.equal(config.main, 'agent/worker/mcp.js')
   assert.equal(config.assets.directory, './dist-mcp')
   assert.equal(config.vars.MCP_ENABLED, 'true')
   assert.equal(config.vars.MCP_SERVER_ORIGIN, 'https://mcp.mathboard.app')

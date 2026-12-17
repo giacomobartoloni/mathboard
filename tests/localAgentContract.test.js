@@ -19,7 +19,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { getLocalAgentHelp, hasLocalAgentMethod, executeLocalAgentCommand } from '../dev-agent/command-contract.js'
+import { getLocalAgentHelp, hasLocalAgentMethod, executeLocalAgentCommand } from '../agent/dev/command-contract.js'
 import { BOARD_OBJECT_TYPES, TRANSFORM_KEYS, TEXT_KEYS, STYLE_KEYS } from '../src/board/objects/constants.js'
 import { acceptsSchema } from './helpers/check-discovery-schema.js'
 import { validateCreateSpec, validateObjectPatch } from '../src/board/objects/validateCreateSpec.js'

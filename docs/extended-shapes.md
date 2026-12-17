@@ -13,7 +13,7 @@ Both radii are required, finite and nonnegative; zero is accepted. Existing tran
 
 For new shapes, AUTO recolors every painted stroke/fill to current board ink. Null, `none` and `transparent` surfaces remain unpainted. FIXED preserves distinct stroke and fill colors. Existing primitive ink behavior remains unchanged. Palette changes apply the same new-shape painted-surface policy and preserve undo metadata.
 
-Run `npm run test:agent-bridge -- e2e-agent/semantic-ellipse.spec.js` for synthetic whole-viewport Venn evidence, history, themes and persistence. Artifacts live in the test output directory; no real lesson content is captured.
+Run `npm run test:agent-bridge -- agent/e2e/local/semantic-ellipse.spec.js` for synthetic whole-viewport Venn evidence, history, themes and persistence. Artifacts live in the test output directory; no real lesson content is captured.
 
 ## Polygon
 
@@ -25,7 +25,7 @@ await board.create({ type: 'polygon', left: 220, top: 180,
 
 Three to 1000 finite `{x,y}` vertices define the closed intrinsic geometry. Points may include negative coordinates. They remain unchanged by object transforms: Fabric derives its centered `pathOffset`, while `left/top` locate the selected object origin against the geometry bounds. When position is omitted, the supplied point extents establish intrinsic placement. Returned points are detached; changing them does not edit the board. Point editing through update is outside V1. A polygon is one native atomic shape, never a group of line segments, and its independently colored FIXED interior survives document and Stamp round trips.
 
-Run `npm run test:agent-bridge -- e2e-agent/semantic-polygon.spec.js` for the filled-triangle browser scenario.
+Run `npm run test:agent-bridge -- agent/e2e/local/semantic-polygon.spec.js` for the filled-triangle browser scenario.
 
 ## Arrow / vector
 
@@ -39,4 +39,4 @@ Finite, distinct endpoints define one directed segment with a terminal triangula
 
 Endpoints are intrinsic path coordinates, like Line/Path geometry; omitted `left/top` preserve their placement. Explicit `left/top` relocate the chosen object origin. Move/scale/rotate preserve the endpoints. Geometry editing is outside V1. Bounds include the terminal head and stroke. Rendering uses one registered Path subclass, while observation/persistence use semantic `arrow` endpoints and head dimensions, never its rendering path. The object has no editable internal children or Ungroup action; it can itself be grouped with labels. Copy/Stamp and save/reload preserve its semantic type. Existing line nodes and the UI `arrow` shape ID remain plain lines.
 
-Run `npm run test:agent-bridge -- e2e-agent/semantic-arrow.spec.js` for directional-vector screenshots, history, themes, nested groups and persistence.
+Run `npm run test:agent-bridge -- agent/e2e/local/semantic-arrow.spec.js` for directional-vector screenshots, history, themes, nested groups and persistence.

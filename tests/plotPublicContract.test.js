@@ -19,7 +19,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { getLocalAgentHelp } from '../dev-agent/command-contract.js'
+import { getLocalAgentHelp } from '../agent/dev/command-contract.js'
 import { executeBoardCommand } from '../src/board/agent/command-registry.js'
 import { acceptsSchema } from './helpers/check-discovery-schema.js'
 import { DEFAULT_PLOT } from '../src/plots/plotSpec.js'

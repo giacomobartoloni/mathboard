@@ -21,8 +21,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { localAgentModePlugin } from '../tools/vite/local-agent-mode-plugin.mjs'
-import { getLocalAgentHelp } from '../dev-agent/command-contract.js'
+import { localAgentModePlugin } from '../agent/tools/local-agent-mode-plugin.mjs'
+import { getLocalAgentHelp } from '../agent/dev/command-contract.js'
 
 test('HTTP relay accepts documented methods and rejects unsupported methods before browser delivery', async (t) => {
   let middleware

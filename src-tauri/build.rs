@@ -18,14 +18,14 @@
 fn main() {
     let out = std::env::var("OUT_DIR").expect("Cargo output directory");
     let status = std::process::Command::new("node")
-        .arg("../tools/generate-mcp-discovery.mjs")
+        .arg("../agent/tools/generate-mcp-discovery.mjs")
         .arg(&out)
         .current_dir(std::env::var("CARGO_MANIFEST_DIR").unwrap())
         .status()
         .expect("Node 22 is needed to derive MCP discovery from F033");
     assert!(status.success(), "MCP discovery generation failed");
-    println!("cargo:rerun-if-changed=../tools/generate-mcp-discovery.mjs");
-    println!("cargo:rerun-if-changed=../dev-agent/command-contract.js");
+    println!("cargo:rerun-if-changed=../agent/tools/generate-mcp-discovery.mjs");
+    println!("cargo:rerun-if-changed=../agent/dev/command-contract.js");
     println!("cargo:rerun-if-changed=../src/board/agent/command-registry.js");
     println!("cargo:rerun-if-changed=../src/board/agent/plotPublicContract.js");
     println!("cargo:rerun-if-changed=../src/plots/plotSpec.js");

@@ -15,8 +15,8 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-use app_lib::mcp_contract::ToolCall;
-use app_lib::mcp_server::{
+use app_lib::mcp::contract::ToolCall;
+use app_lib::mcp::server::{
     MathBoardMcpServer, McpReadBackend, McpReadError, McpReadOutput, McpReadReceipt,
 };
 use serde_json::{Value, json};

@@ -22,7 +22,7 @@ import assert from 'node:assert/strict'
 import { ANALYTICS_EVENTS as E } from '../src/analytics/events.js'
 import { analyticsPrivacyBlocked, classifyMcpHost, createLocalMcpAnalytics,
   createViewerAnalytics, validateViewerEvent } from '../src/analytics/mcp.js'
-import { buildMcpAnalyticsPayload, createMcpAnalytics, createMcpOperationAnalytics } from '../worker/mcpAnalytics.js'
+import { buildMcpAnalyticsPayload, createMcpAnalytics, createMcpOperationAnalytics } from '../agent/worker/mcpAnalytics.js'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const opened = { event: E.MCP_VIEWER_OPENED, host: 'chatgpt' }

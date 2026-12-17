@@ -21,7 +21,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { localAgentModePlugin } from '../tools/vite/local-agent-mode-plugin.mjs'
+import { localAgentModePlugin } from '../agent/tools/local-agent-mode-plugin.mjs'
 
 async function serve(t) {
   let middleware

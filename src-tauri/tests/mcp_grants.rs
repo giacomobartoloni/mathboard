@@ -15,7 +15,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-use app_lib::board_bridge::{BoardReply, BoardRequestBroker, BrokerError};
+use app_lib::mcp::board_bridge::{BoardReply, BoardRequestBroker, BrokerError};
 use serde_json::json;
 
 fn ready() -> BoardRequestBroker {
