@@ -24,6 +24,7 @@
     "test:integration:workerd": "node --test tests/integration/workingBoardsWorkerd.test.js",
     "test:integration:mcp-pilot": "npm run build:mcp && node --test tests/integration/remoteMcpDeployment.test.js",
     "test:integration:mcp": "node tools/mcp-local.mjs protocol",
+    "mcp:publish-to-registry": "node tools/mcp-publish-to-registry.mjs",
     "test:e2e:mcp": "node tools/mcp-local.mjs e2e",
     "mcp:dev": "node tools/mcp-local.mjs dev",
     "test:e2e:install": "playwright install chromium",

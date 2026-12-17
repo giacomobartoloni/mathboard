@@ -44,7 +44,14 @@ mcp-publisher login dns --domain mathboard.app --private-key "$PRIVATE_KEY"
 
 ### Validate and publish
 
-`mcp-publisher` accepts the file path as a positional argument (`server.json` is only the default):
+The npm wrapper validates the version against `package.json`, warns if the live endpoint reports a different version, then runs `validate` and `publish`:
+
+```sh
+npm run mcp:publish-to-registry
+npm run mcp:publish-to-registry -- --skip-existing   # only for an identical active version
+```
+
+Flags after `--` are forwarded to `publish`; `--no-preflight` skips the live version probe. The underlying CLI accepts the file path as a positional argument (`server.json` is only the default), so the equivalent manual commands are:
 
 ```sh
 mcp-publisher validate remote-mcp-server.json
