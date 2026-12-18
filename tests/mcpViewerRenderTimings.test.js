@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createRenderTimings, markViewerEvent } from '../src/mcp/viewer/renderTimings.js'
+import { createRenderTimings, markViewerEvent } from '../agent/mcp-app/viewer/renderTimings.js'
 
 test('latest render publishes only bounded local timing labels', async () => {
   let now = 0

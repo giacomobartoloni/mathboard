@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import mcpWorker from '../../worker/mcp.js'
+import mcpWorker from '../../agent/worker/mcp.js'
 
 // Each isolated fixture has its own budget for the lifetime of the test Worker.
 // Keep the real binding in the path, but do not let its wall-clock window

@@ -99,7 +99,7 @@ The Vite-only development bridge keeps its 19-method help and is not part of `di
 Run the harness and native broker tests before changing the bridge:
 
 ```sh
-npm run test:agent-bridge   # Vite agent mode + e2e-agent/, includes board lifecycle races
+npm run test:agent-bridge   # Vite agent mode + agent/e2e/local/, includes board lifecycle races
 npm run assert:no-e2e-hook  # fails if development instrumentation leaks into dist/
 cd src-tauri && cargo test --locked && cargo fmt --check
 ```

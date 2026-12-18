@@ -17,7 +17,7 @@
 
 #![cfg(all(feature = "phase-c-verification", windows))]
 
-use app_lib::ipc_probe::ProbeServer;
+use app_lib::mcp::ipc_probe::ProbeServer;
 use std::process::{Command, Output, Stdio};
 use std::sync::Mutex;
 use std::thread;

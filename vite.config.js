@@ -20,7 +20,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 import { defineConfig, transformWithEsbuild } from 'vite'
 import { fileURLToPath } from 'node:url'
 import vue from '@vitejs/plugin-vue'
-import { localAgentModePlugin } from './tools/vite/local-agent-mode-plugin.mjs'
+import { localAgentModePlugin } from './agent/tools/local-agent-mode-plugin.mjs'
 
 function e2eEntryPlugin() {
   return {
@@ -62,7 +62,7 @@ const tauriBuildOptions = tauriPlatform
         rollupOptions: {
           input: {
             main: fileURLToPath(new URL('./index.html', import.meta.url)),
-            'mcp-settings': fileURLToPath(new URL('./desktop/mcp-settings.html', import.meta.url)),
+            'mcp-settings': fileURLToPath(new URL('./agent/settings/mcp-settings.html', import.meta.url)),
           },
         },
       },

@@ -15,8 +15,8 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-use app_lib::board_bridge::BoardRequestBroker;
-use app_lib::mcp_ipc_protocol::{
+use app_lib::mcp::board_bridge::BoardRequestBroker;
+use app_lib::mcp::ipc_protocol::{
     IpcCommand, IpcReply, read_command, read_frame, read_reply, write_frame, write_reply,
 };
 use serde_json::json;

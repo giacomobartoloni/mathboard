@@ -21,7 +21,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { once } from 'node:events'
-import { localAgentModePlugin } from '../tools/vite/local-agent-mode-plugin.mjs'
+import { localAgentModePlugin } from '../agent/tools/local-agent-mode-plugin.mjs'
 
 const PREFIX = '/__mathboard_agent/'
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aK7sAAAAASUVORK5CYII='

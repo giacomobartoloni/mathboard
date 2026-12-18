@@ -10,12 +10,12 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { getLocalAgentHelp } from '../dev-agent/command-contract.js'
+import { getLocalAgentHelp } from '../agent/dev/command-contract.js'
 
 test('native MCP discovery matches the executable F033 registry', () => {
   const dir = mkdtempSync(join(tmpdir(), 'mathboard-mcp-discovery-'))
   try {
-    const script = fileURLToPath(new URL('../tools/generate-mcp-discovery.mjs', import.meta.url))
+    const script = fileURLToPath(new URL('../agent/tools/generate-mcp-discovery.mjs', import.meta.url))
     execFileSync(process.execPath, [script, dir])
     const tools = JSON.parse(readFileSync(join(dir, 'mathboard-mcp-tools.json'), 'utf8'))
     const help = JSON.parse(readFileSync(join(dir, 'mathboard-mcp-help.json'), 'utf8'))

@@ -18,10 +18,10 @@ function runnerFixture(t) {
   const wrangler = join(root, 'node_modules', 'wrangler')
   mkdirSync(wrangler, { recursive: true })
   writeFileSync(join(wrangler, 'package.json'), JSON.stringify({ bin: { wrangler: './cli.cjs' } }))
-  mkdirSync(join(root, 'tools'))
-  const runner = join(root, 'tools', 'mcp-local.mjs')
-  copyFileSync(new URL('../tools/mcp-local.mjs', import.meta.url), runner)
-  writeFileSync(join(root, 'tools', 'mcp-viewer-server.mjs'), 'setInterval(() => {}, 1000)\n')
+  mkdirSync(join(root, 'agent', 'tools'), { recursive: true })
+  const runner = join(root, 'agent', 'tools', 'mcp-local.mjs')
+  copyFileSync(new URL('../agent/tools/mcp-local.mjs', import.meta.url), runner)
+  writeFileSync(join(root, 'agent', 'tools', 'mcp-viewer-server.mjs'), 'setInterval(() => {}, 1000)\n')
   return {
     root, wrangler, args: [runner, 'e2e', '--skip-build'],
     env: { ...process.env, TMPDIR: root, TMP: root, TEMP: root },

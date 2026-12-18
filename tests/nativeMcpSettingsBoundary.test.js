@@ -50,21 +50,21 @@ test('native MCP grants are restricted to the dedicated settings window', () => 
 })
 
 test('Tauri routes permission commands to settings and generic cancellation to the board', () => {
-  const native = source('src-tauri/src/board_bridge.rs')
-  const settings = source('src-tauri/src/mcp_settings.rs')
-  assert.equal((native.match(/crate::mcp_settings::WINDOW_LABEL/g) || []).length, 2)
-  const transport = source('src-tauri/src/mcp_http.rs')
+  const native = source('src-tauri/src/mcp/board_bridge.rs')
+  const settings = source('src-tauri/src/mcp/settings.rs')
+  assert.equal((native.match(/crate::mcp::settings::WINDOW_LABEL/g) || []).length, 2)
+  const transport = source('src-tauri/src/mcp/http.rs')
   assert.equal((native.match(/app.emit_to\("main", "mathboard-board-cancel"/g) || []).length, 0)
   assert.match(transport, /"mathboard-board-cancel"/)
   assert.match(transport, /"revokeAll": true/)
-  assert.ok(settings.includes('WebviewUrl::App("desktop/mcp-settings.html"'))
+  assert.ok(settings.includes('WebviewUrl::App("agent/settings/mcp-settings.html"'))
   assert.ok(settings.includes('get_webview_window(WINDOW_LABEL)'))
 })
 
 test('MCP permission UI is a Tauri-only independent Vite entry', () => {
   const vite = source('vite.config.js')
-  const html = source('desktop/mcp-settings.html')
-  const js = source('desktop/mcp-settings.js')
+  const html = source('agent/settings/mcp-settings.html')
+  const js = source('agent/settings/mcp-settings.js')
   assert.ok(vite.includes('tauriPlatform'))
   assert.ok(vite.includes("'mcp-settings': fileURLToPath("))
   assert.ok(html.includes('./mcp-settings.js'))
@@ -85,7 +85,7 @@ test('MCP permission UI is a Tauri-only independent Vite entry', () => {
 
 test('the native board bridge is independent of MCP protocol names and transport details', () => {
   const bridge = source('src/platform/desktopBoardBridge.js')
-  const native = source('src-tauri/src/board_bridge.rs')
+  const native = source('src-tauri/src/mcp/board_bridge.rs')
   assert.ok(bridge.includes('cancellationEpoch'))
   assert.ok(bridge.includes('mathboard-board-cancel'))
   for (const marker of ['mcpRead', 'mcpGrantEpoch', 'activeMcpRequests',
@@ -97,12 +97,12 @@ test('the native board bridge is independent of MCP protocol names and transport
 })
 
 test('native MCP uses an accessible switch and URL-only local client setup', () => {
-  const html = source('desktop/mcp-settings.html')
-  const js = source('desktop/mcp-settings.js')
-  const css = source('desktop/mcp-settings.css')
-  const admission = source('src-tauri/src/mcp_http.rs')
-  const bridge = source('src-tauri/src/board_bridge.rs')
-  const cli = source('src-tauri/src/companion.rs')
+  const html = source('agent/settings/mcp-settings.html')
+  const js = source('agent/settings/mcp-settings.js')
+  const css = source('agent/settings/mcp-settings.css')
+  const admission = source('src-tauri/src/mcp/http.rs')
+  const bridge = source('src-tauri/src/mcp/board_bridge.rs')
+  const cli = source('src-tauri/src/mcp/companion.rs')
   assert.match(html, /id="enable" type="checkbox" role="switch"/)
   assert.match(html, /aria-labelledby="enable-label"/)
   assert.match(html, /aria-describedby="enable-description enable-state"/)
@@ -124,8 +124,8 @@ test('native MCP uses an accessible switch and URL-only local client setup', () 
 })
 
 test('native MCP surfaces and documents the selected port rather than a fixed endpoint', () => {
-  const html = source('desktop/mcp-settings.html')
-  const js = source('desktop/mcp-settings.js')
+  const html = source('agent/settings/mcp-settings.html')
+  const js = source('agent/settings/mcp-settings.js')
   const startup = source('src-tauri/src/lib.rs')
   const docs = source('docs/desktop/LOCAL-MCP.md')
   const adr = source('docs/adr/0011-native-local-mcp-lifecycle.md')
@@ -144,12 +144,12 @@ test('native close events hide only the MCP settings window while preserving the
   assert.match(rust, /tauri::WindowEvent::CloseRequested \{ api, \.\. \}/)
   assert.match(rust, /api\.prevent_close\(\)/)
   assert.match(rust, /window\.hide\(\)/)
-  const js = source('desktop/mcp-settings.js')
+  const js = source('agent/settings/mcp-settings.js')
   assert.match(js, /controls\.close\.addEventListener\('click', \(\) => void getCurrentWindow\(\)\.hide\(\)\)/)
 })
 
 test('native MCP Off signals the board before waiting on HTTP writer shutdown', () => {
-  const transport = source('src-tauri/src/mcp_http.rs')
+  const transport = source('src-tauri/src/mcp/http.rs')
   const start = transport.indexOf('if !enabled {')
   const off = transport.indexOf('broker.mcp_set_enabled(false);', start)
   const event = transport.indexOf('"revokeAll": true', off)

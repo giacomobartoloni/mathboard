@@ -21,7 +21,7 @@ import { defineConfig, devices } from '@playwright/test'
 
 export default defineConfig({
   testDir: './e2e',
-  testIgnore: '**/e2e/mcp/**',
+  testIgnore: '**/agent/e2e/remote/**',
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   workers: process.env.CI ? 2 : undefined,

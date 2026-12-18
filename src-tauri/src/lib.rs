@@ -16,23 +16,12 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 mod analytics;
-pub mod board_bridge;
-pub mod companion;
 mod desktop_updates;
-pub mod mcp_contract;
-mod mcp_http;
-pub mod mcp_ipc_client;
-pub mod mcp_ipc_protocol;
-#[cfg(unix)]
-pub mod mcp_ipc_unix;
-pub mod mcp_native;
-pub mod mcp_server;
-mod mcp_settings;
+pub mod mcp;
 
+use mcp::{board_bridge, companion, http as mcp_http, settings as mcp_settings};
 #[cfg(feature = "phase-c-verification")]
-pub mod ipc_probe;
-#[cfg(feature = "phase-c-verification")]
-mod native_smoke;
+use mcp::{ipc_probe, native_smoke};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

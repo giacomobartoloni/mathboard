@@ -15,7 +15,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-use app_lib::mcp_contract::{
+use app_lib::mcp::contract::{
     ScreenshotError, ToolCallError, decode_screenshot, parse_tool_call, tool_specs,
 };
 use serde_json::json;

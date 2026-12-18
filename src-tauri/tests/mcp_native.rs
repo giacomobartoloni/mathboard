@@ -15,7 +15,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-use app_lib::mcp_native::safe_board_error;
+use app_lib::mcp::native::safe_board_error;
 
 #[test]
 fn untrusted_webview_error_codes_never_become_tool_visible_text() {

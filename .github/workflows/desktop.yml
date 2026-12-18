@@ -62,7 +62,7 @@ jobs:
           # Run packaged MCP acceptance for changes to the public Plot contract,
           # board capture/persistence, desktop bridge or native MCP runtime.
           # Keep unrelated web/UI changes on the lightweight CI path.
-          if grep -Eq '^(tools/ci/native-mcp-smoke\.mjs$|\.github/workflows/desktop\.yml$|src/plots/|src/board/(agent/|capture/|observe/|persistence/|objects/|BoardController\.js$|BoardDocumentCommandService\.js$)|src/platform/desktopBoardBridge\.js$|src/components/(DrawBoard|PlotModal)\.vue$|src/core/createMathBoardServices\.js$|src-tauri/(src/|build\.rs$|tauri\.conf\.json$|Cargo\.(toml|lock)$)|package(-lock)?\.json$)' "$RUNNER_TEMP/desktop-changed-files.txt"; then
+          if grep -Eq '^(agent/tools/ci/native-mcp-smoke\.mjs$|\.github/workflows/desktop\.yml$|src/plots/|src/board/(agent/|capture/|observe/|persistence/|objects/|BoardController\.js$|BoardDocumentCommandService\.js$)|src/platform/desktopBoardBridge\.js$|src/components/(DrawBoard|PlotModal)\.vue$|src/core/createMathBoardServices\.js$|src-tauri/(src/|build\.rs$|tauri\.conf\.json$|Cargo\.(toml|lock)$)|package(-lock)?\.json$)' "$RUNNER_TEMP/desktop-changed-files.txt"; then
             echo "native_mcp=true" >> "$GITHUB_OUTPUT"
           else
             echo "native_mcp=false" >> "$GITHUB_OUTPUT"
@@ -198,9 +198,9 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/mathboard-mcp-sdk" \
             --no-save --package-lock=false --ignore-scripts --no-audit --no-fund \
             @modelcontextprotocol/sdk@1.32.2
-          node --check tools/ci/native-mcp-smoke.mjs
+          node --check agent/tools/ci/native-mcp-smoke.mjs
           xdotool --version
-          cp tools/ci/native-mcp-smoke.mjs "$RUNNER_TEMP/mathboard-mcp-sdk/native-mcp-smoke.mjs"
+          cp agent/tools/ci/native-mcp-smoke.mjs "$RUNNER_TEMP/mathboard-mcp-sdk/native-mcp-smoke.mjs"
 
       - name: Run packaged MCP Plot acceptance in virtual desktop
         shell: bash

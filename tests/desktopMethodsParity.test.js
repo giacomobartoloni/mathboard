@@ -24,7 +24,7 @@ import { getDesktopBoardMethods } from '../src/board/agent/desktop-commands.js'
 import { getBoardCommandDescriptors } from '../src/board/agent/command-registry.js'
 
 test('Rust and JavaScript desktop bridge allowlists agree exactly', () => {
-  const source = readFileSync(new URL('../src-tauri/src/board_bridge.rs', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../src-tauri/src/mcp/board_bridge.rs', import.meta.url), 'utf8')
   const methods = source.match(/const METHODS:\s*&\[&str\]\s*=\s*&\[([\s\S]*?)\];/)?.[1]
   assert.ok(methods, 'Rust board-bridge method list is missing')
   const nativeMethods = [...methods.matchAll(/"([^"]+)"/g)].map(match => match[1])

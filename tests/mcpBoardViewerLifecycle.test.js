@@ -27,7 +27,7 @@ before(async () => {
     optimizeDeps: { noDiscovery: true, include: [] },
     appType: 'custom',
   })
-  component = (await viteServer.ssrLoadModule('/src/mcp/viewer/McpBoardViewer.vue')).default
+  component = (await viteServer.ssrLoadModule('/agent/mcp-app/viewer/McpBoardViewer.vue')).default
   drawBoardComponent = (await viteServer.ssrLoadModule('/src/components/DrawBoard.vue')).default
 })
 
