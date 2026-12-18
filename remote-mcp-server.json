@@ -7,7 +7,7 @@
     "url": "https://github.com/giacomobartoloni/mathboard",
     "source": "github"
   },
-  "version": "1.17.0",
+  "version": "1.17.1",
   "remotes": [
     {
       "type": "streamable-http",

@@ -11,6 +11,7 @@ import {
   RESOURCE_MIME_TYPE,
 } from '@modelcontextprotocol/ext-apps/server'
 import { z } from 'zod'
+import packageInfo from '../package.json' with { type: 'json' }
 import { validateViewerEvent } from '../src/analytics/mcp.js'
 import { BOARD_CONTROLLER_ERROR_CODES as C } from '../src/board/BoardControllerError.js'
 import { PLOT_COLORS } from '../src/plots/plotSpec.js'
@@ -222,7 +223,7 @@ export function createRemoteMcpServer(env, requestUrl, {
       return toolError('storage_failure', 'Board allocation is temporarily unavailable.', true)
     }
   }
-  const server = new McpServer({ name: 'MathBoard Remote MCP', version: '1.15.0' })
+  const server = new McpServer({ name: 'MathBoard Remote MCP', version: packageInfo.version })
   const origin = new URL(requestUrl).origin
   const viewerOrigin = env.MCP_VIEWER_ORIGIN ? new URL(env.MCP_VIEWER_ORIGIN).origin : origin
   const appOrigin = env.MATHBOARD_APP_ORIGIN ? new URL(env.MATHBOARD_APP_ORIGIN).origin : origin

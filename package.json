@@ -1,6 +1,6 @@
 {
   "name": "mathboard",
-  "version": "1.17.0",
+  "version": "1.17.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -71,7 +71,7 @@
     "fake-indexeddb": "^6.2.6",
     "globals": "^17.7.0",
     "puppeteer": "^25.13.0",
-    "vite": "^6.4.5",
+    "vite": "^6.4.6",
     "wrangler": "^4.172.0"
   }
 }
