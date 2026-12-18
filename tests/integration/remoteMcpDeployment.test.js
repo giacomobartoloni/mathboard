@@ -19,6 +19,7 @@ const disabledConfig = new URL('./wrangler.mcp-disabled.json', import.meta.url)
 const fixtureConfig = new URL('./wrangler.mcp-pilot.json', import.meta.url)
 const previewConfig = new URL('./wrangler.mcp-preview.json', import.meta.url)
 const fixture = JSON.parse(await readFile(fixtureConfig, 'utf8'))
+const packageInfo = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'))
 const previewFixture = JSON.parse(await readFile(previewConfig, 'utf8'))
 const anonymousConfig = new URL('./wrangler.mcp-anonymous.json', import.meta.url)
 const anonymousPreviewConfig = new URL('./wrangler.mcp-anonymous-preview.json', import.meta.url)
@@ -161,6 +162,26 @@ test('the enabled production configuration serves only the intended MCP surface 
       const { tools } = await client.listTools()
       assert.ok(tools.length > 0)
       for (const tool of tools) assert.deepEqual(tool._meta.securitySchemes, [{ type: 'noauth' }])
+      const initialize = await deploymentFetch(worker, null, origin + '/mcp', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 'version',
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-11-25',
+            capabilities: {},
+            clientInfo: { name: 'Version test', version: '1.0.0' },
+          },
+        }),
+      })
+      assert.equal(initialize.status, 200)
+      const message = (await initialize.text()).split('\n')
+        .filter(line => line.startsWith('data:'))
+        .map(line => JSON.parse(line.slice(5)))
+        .find(item => item.id === 'version')
+      assert.equal(message.result.serverInfo.version, packageInfo.version)
     } finally {
       await client.close()
     }
