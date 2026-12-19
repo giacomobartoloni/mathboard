@@ -19,6 +19,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import { createApp } from 'vue'
 import App from './App.vue'
+import './styles/chromeTokens.css'
 import { initializeAnalytics } from './analytics/index.js'
 import { createMathBoardServices } from './core/createMathBoardServices.js'
 import { MATHBOARD_SERVICES } from './core/serviceKeys.js'
@@ -54,6 +55,7 @@ import { faPenToSquare } from '@fortawesome/free-solid-svg-icons'
 import { faObjectGroup } from '@fortawesome/free-solid-svg-icons'
 import { faObjectUngroup } from '@fortawesome/free-solid-svg-icons'
 import { faBorderAll } from '@fortawesome/free-solid-svg-icons'
+import { faArrowsToDot } from '@fortawesome/free-solid-svg-icons'
 import { faCircleNotch } from '@fortawesome/free-solid-svg-icons'
 import { faWandMagicSparkles } from '@fortawesome/free-solid-svg-icons'
 import { faHandPaper } from '@fortawesome/free-regular-svg-icons'
@@ -95,6 +97,7 @@ library.add(faPenToSquare)
 library.add(faObjectGroup)
 library.add(faObjectUngroup)
 library.add(faBorderAll)
+library.add(faArrowsToDot)
 library.add(faCircleNotch)
 library.add(faWandMagicSparkles)
 library.add(faGithub)

@@ -1,0 +1,103 @@
+{
+  "format": "mathboard-board",
+  "version": 2,
+  "title": "Wrong Slope - Solution",
+  "objects": [
+    {
+      "id": "solution-title",
+      "type": "text",
+      "text": "Spot the wrong slope",
+      "left": 110,
+      "top": 55,
+      "originX": "left",
+      "originY": "top",
+      "fontSize": 34,
+      "fontFamily": "Arial",
+      "fontWeight": "bold",
+      "fill": "#000000",
+      "mathboardInkMode": "auto"
+    },
+    {
+      "id": "solution-disclosure",
+      "type": "text",
+      "text": "Corrected graph",
+      "left": 110,
+      "top": 103,
+      "originX": "left",
+      "originY": "top",
+      "fontSize": 23,
+      "fontFamily": "Arial",
+      "fontWeight": "bold",
+      "fill": "#000000",
+      "mathboardInkMode": "auto"
+    },
+    {
+      "id": "solution-graph",
+      "type": "plot",
+      "syntax": "latex-v1",
+      "latex": "-2x+1",
+      "left": 110,
+      "top": 142,
+      "originX": "left",
+      "originY": "top",
+      "mathWindow": {
+        "xMin": -4,
+        "xMax": 4,
+        "yMin": -4,
+        "yMax": 4
+      },
+      "frame": {
+        "width": 400,
+        "height": 400
+      },
+      "axes": true,
+      "axisNumbers": true,
+      "grid": true,
+      "border": true,
+      "transparentBackground": false,
+      "color": "auto"
+    },
+    {
+      "id": "solution-target",
+      "type": "text",
+      "text": "Target: y = -2x + 1",
+      "left": 550,
+      "top": 150,
+      "originX": "left",
+      "originY": "top",
+      "fontSize": 30,
+      "fontFamily": "Arial",
+      "fontWeight": "bold",
+      "fill": "#000000",
+      "mathboardInkMode": "auto"
+    },
+    {
+      "id": "solution-proof",
+      "type": "text",
+      "text": "Both lines cross at (0, 1).\nBut y(1) = -2(1) + 1 = -1.\nThe rising line gives +3.\nCorrect point: (1, -1).",
+      "left": 550,
+      "top": 212,
+      "originX": "left",
+      "originY": "top",
+      "fontSize": 24,
+      "fontFamily": "Arial",
+      "fontWeight": "normal",
+      "fill": "#000000",
+      "mathboardInkMode": "auto"
+    },
+    {
+      "id": "solution-slope",
+      "type": "text",
+      "text": "Run +1; rise -2.\nThe slope is -2.",
+      "left": 550,
+      "top": 380,
+      "originX": "left",
+      "originY": "top",
+      "fontSize": 26,
+      "fontFamily": "Arial",
+      "fontWeight": "bold",
+      "fill": "#000000",
+      "mathboardInkMode": "auto"
+    }
+  ]
+}

@@ -28,7 +28,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
     :style="{ '--library-sidebar-width': librarySidebarWidth + 'px' }"
   >
     <div class="board-topbar">
-      <span class="logo">MathBoard</span>
+      <MathBoardWordmark />
       <button class="board-share-trigger" type="button" :disabled="!boardSessionReady || isLibrarySidebarOpen"
         aria-label="Share current board" title="Share current board" @click="openBoardSharePanel">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -159,6 +159,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 <script>
 import { computed, defineAsyncComponent, markRaw, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref } from 'vue'
 import DrawBoard from './components/DrawBoard.vue'
+import MathBoardWordmark from './components/MathBoardWordmark.vue'
 import LibrarySidebar from './components/LibrarySidebar.vue'
 import ToolsPanel from './components/ToolsPanel.vue'
 // Deferred until opened: FormulaModal brings the KaTeX preview renderer.
@@ -228,6 +229,7 @@ export default {
   name: 'App',
   components: {
     DrawBoard,
+    MathBoardWordmark,
     LibrarySidebar,
     ToolsPanel,
     FormulaModal,
@@ -477,7 +479,7 @@ export default {
         await nextTick()
         try {
           const { connectDesktopBoardBridge } = await import('./platform/desktopBoardBridge.js')
-          const disconnect = await connectDesktopBoardBridge(() => drawBoardRef.value)
+          const disconnect = await connectDesktopBoardBridge(() => drawBoardRef.value, { trackEvent })
           if (componentUnmounted) disconnect()
           else disconnectDesktopBoardBridge = disconnect
         } catch (error) {
@@ -941,49 +943,6 @@ body {
   text-align: center;
   color: var(--text-primary);
 
-  /* Dark Mode v2 semantic tokens: light defaults. Components consume these
-     inherited variables and must not receive theme props. */
-  --surface-primary: linear-gradient(135deg, #ffffff 0%, #f5f5f5 100%);
-  --surface-secondary: #ffffff;
-  --surface-tertiary: rgba(0, 0, 0, 0.03);
-  --surface-muted: #f5f5f5;
-  --text-primary: #2c3e50;
-  --text-secondary: #555;
-  --text-muted: #666;
-  --text-placeholder: #999;
-  --border-color: #e0e0e0;
-  --panel-shadow: 0 4px 12px rgba(0, 0, 0, 0.15), 0 2px 4px rgba(0, 0, 0, 0.1);
-  --hover-bg: rgba(0, 0, 0, 0.05);
-  --icon-color: #555;
-  --danger: #c62828;
-  --danger-hover: rgba(198, 40, 40, 0.12);
-  --selected-bg: tan;
-  --selected-text: rgb(61, 61, 61);
-  --selected-shadow: 0 2px 8px rgba(210, 180, 140, 0.5);
-  --callout-info-bg: linear-gradient(135deg, #f0f7ff 0%, #e3f0ff 100%);
-  --callout-neutral-bg: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
-}
-
-#app[data-theme="dark"] {
-  --surface-primary: linear-gradient(135deg, #2a2a2e 0%, #1e1e22 100%);
-  --surface-secondary: #2a2a2e;
-  --surface-tertiary: rgba(255, 255, 255, 0.06);
-  --surface-muted: #1e1e22;
-  --text-primary: #e0e0e0;
-  --text-secondary: #bbb;
-  --text-muted: #888;
-  --text-placeholder: #777;
-  --border-color: #444;
-  --panel-shadow: 0 4px 12px rgba(0, 0, 0, 0.4), 0 2px 4px rgba(0, 0, 0, 0.3);
-  --hover-bg: rgba(255, 255, 255, 0.08);
-  --icon-color: #b0b0b0;
-  --danger: #ef9a9a;
-  --danger-hover: rgba(239, 154, 154, 0.16);
-  --selected-bg: #8b6914;
-  --selected-text: #f0e6d0;
-  --selected-shadow: 0 2px 8px rgba(139, 105, 20, 0.5);
-  --callout-info-bg: linear-gradient(135deg, #1a2a3a 0%, #1e2e40 100%);
-  --callout-neutral-bg: linear-gradient(135deg, #2a2a2e 0%, #333338 100%);
 }
 
 /* Fullscreen shell: fill the fullscreen element; do not introduce scrollbars. */
@@ -1027,23 +986,6 @@ body {
 }
 .board-share-trigger:disabled { opacity: .6; cursor: default; }
 .board-share-trigger:focus-visible { outline: 2px solid var(--selected-bg); outline-offset: 2px; }
-
-.logo {
-  flex: 0 0 auto;
-  margin-right: auto;
-  font-family: 'Satisfy', cursive;
-  font-size: 24px;
-  line-height: normal;
-  white-space: nowrap;
-  color: whitesmoke;
-  background-color: rgb(61, 61, 61);
-  border-radius: 8px;
-  padding: 8px 15px;
-  border: tan 4px solid;
-  /* Render Satisfy at its final size instead of scaling a composited layer. */
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15),
-              0 2px 4px rgba(0, 0, 0, 0.1);
-}
 
 .board-library-trigger {
   flex: 0 0 auto;
@@ -1150,7 +1092,6 @@ body {
     top: max(12px, env(safe-area-inset-top));
     right: max(12px, env(safe-area-inset-right));
   }
-  .board-topbar .logo { border-radius: 5px; }
   .board-library-trigger {
     flex: 0 0 44px;
     justify-content: center;
@@ -1160,10 +1101,6 @@ body {
   }
   .board-library-trigger-label { display: none; }
   .copyright { display: none; }
-}
-
-@media (max-width: 360px) {
-  .board-topbar .logo { font-size: 20px; padding: 7px 10px; }
 }
 
 .board-session-loading {

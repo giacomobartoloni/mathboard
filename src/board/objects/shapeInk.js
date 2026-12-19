@@ -27,7 +27,10 @@ export function isExtendedShape(object) {
 }
 
 export function hasPaint(value) {
-  return value !== null && value !== undefined && value !== '' && value !== 'none' && value !== 'transparent'
+  if (value === null || value === undefined) return false
+  if (typeof value !== 'string') return true
+  const normalized = value.trim().toLowerCase()
+  return normalized !== '' && normalized !== 'none' && normalized !== 'transparent'
 }
 
 export function extendedShapeInkPatch(object, color) {

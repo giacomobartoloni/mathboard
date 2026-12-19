@@ -25,7 +25,9 @@ import {
   MATH_WHITEBOARD_ALTERNATES,
   localizedMathWhiteboards,
 } from '../seo/pages/localized-math-whiteboards.mjs'
+import { IWB_ALTERNATES, interactiveWhiteboards } from '../seo/pages/interactive-whiteboards.mjs'
 import { renderLayout } from '../seo/lib/render-layout.mjs'
+import { renderSitemap } from '../seo/lib/sitemap.mjs'
 import { validatePages, validateRenderedHtml } from '../seo/lib/validate-pages.mjs'
 
 test('international math whiteboards expose full translated, indexable HTML', () => {
@@ -84,4 +86,38 @@ test('language switcher items do not inherit article list spacing', () => {
   const css = readFileSync(new URL('../public/seo/site.css', import.meta.url), 'utf8')
   // Shared list spacing shifts all flex items after the first language link.
   assert.match(css, /main \.language-links ul li \+ li \{\s*margin-top: 0;/)
+})
+
+test('classroom landings form their own language cluster with truthful localized copy', () => {
+  assert.deepEqual(IWB_ALTERNATES.map(({ lang }) => lang), ['en', 'it', 'es'])
+  assert.deepEqual(interactiveWhiteboards.map(({ path }) => path), [
+    '/interactive-whiteboard/',
+    '/it/lim-matematica/',
+    '/es/pizarra-digital-interactiva-matematicas/',
+  ])
+  const sitemap = renderSitemap(interactiveWhiteboards)
+  for (const page of interactiveWhiteboards) {
+    const html = renderLayout(page)
+    validateRenderedHtml(page, html)
+    assert.ok(html.includes('<html lang="' + page.locale + '"'))
+    assert.ok(html.includes('<link rel="canonical" href="https://mathboard.app' + page.path + '">'))
+    assert.equal((html.match(/rel="alternate" hreflang="/g) || []).length, 4)
+    for (const entry of IWB_ALTERNATES) {
+      assert.ok(html.includes('hreflang="' + entry.lang + '" href="https://mathboard.app' + entry.path + '"'))
+    }
+    assert.ok(html.includes('hreflang="x-default" href="https://mathboard.app/interactive-whiteboard/"'))
+    assert.ok(html.includes('href="' + page.path + '" aria-current="page"'))
+    assert.ok(!html.includes('hreflang="x-default" href="https://mathboard.app/math-whiteboard/"'))
+    assert.ok(html.includes('data-seo-cta="open-board"'))
+    assert.ok(html.includes('y = 2x + 1'))
+    assert.ok(html.includes('(3, 7)'))
+    assert.ok(html.includes('/seo/examples/linear-function-board.png'))
+    assert.ok(sitemap.includes('<loc>https://mathboard.app' + page.path + '</loc>'))
+    if (page.locale !== 'en') {
+      assert.ok(html.includes('class="muted"'))
+    }
+  }
+  assert.ok(mathWhiteboard.body.includes('href="/interactive-whiteboard/"'))
+  assert.ok(localizedMathWhiteboards.find(({ locale }) => locale === 'it').body.includes('href="/it/lim-matematica/"'))
+  assert.ok(localizedMathWhiteboards.find(({ locale }) => locale === 'es').body.includes('href="/es/pizarra-digital-interactiva-matematicas/"'))
 })

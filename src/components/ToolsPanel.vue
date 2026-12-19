@@ -76,18 +76,51 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
             @click.stop
           >
             <button
-              v-for="shape in shapes"
-              :key="shape.id"
               type="button"
               class="submenu-button"
-              :class="{ 'selected-shape': selectedShape === shape.id, 'line-icon': shape.lineIcon }"
-              :aria-pressed="selectedShape === shape.id"
-              :aria-label="shape.label"
-              :title="shape.title"
-              @click="selectShape(shape.id)"
+              :class="{ 'selected-shape': selectedShape === 'rectangle' }"
+              :aria-pressed="selectedShape === 'rectangle'"
+              aria-label="Rectangle"
+              title="Rectangle (R)"
+              @click="selectShape('rectangle')"
             >
-              <font-awesome-icon v-if="shape.icon" :icon="shape.icon" />
-              <template v-else>{{ shape.glyph }}</template>
+              <font-awesome-icon :icon="['far', 'square']" />
+            </button>
+
+            <button
+              type="button"
+              class="submenu-button"
+              :class="{ 'selected-shape': selectedShape === 'ellipse' }"
+              :aria-pressed="selectedShape === 'ellipse'"
+              aria-label="Ellipse"
+              title="Ellipse (C)"
+              @click="selectShape('ellipse')"
+            >
+              <font-awesome-icon :icon="['far', 'circle']" />
+            </button>
+
+            <button
+              type="button"
+              class="submenu-button line-icon"
+              :class="{ 'selected-shape': selectedShape === 'arrow' }"
+              :aria-pressed="selectedShape === 'arrow'"
+              aria-label="Line"
+              title="Line (L)"
+              @click="selectShape('arrow')"
+            >
+              |
+            </button>
+
+            <button
+              type="button"
+              class="submenu-button line-icon"
+              :class="{ 'selected-shape': selectedShape === 'vector-arrow' }"
+              :aria-pressed="selectedShape === 'vector-arrow'"
+              aria-label="Arrow"
+              title="Arrow"
+              @click="selectShape('vector-arrow')"
+            >
+              <font-awesome-icon :icon="['fas', 'arrow-right']" />
             </button>
           </div>
         </transition>
@@ -469,7 +502,7 @@ export default {
   border-radius: 5px;
 }
 
-/* Normalize only the four Shapes targets; keep Stamp kit sizing unchanged. */
+/* Normalize the Shapes targets while preserving Stamp kit sizing. */
 .shapes-submenu:not(.kits-submenu) .submenu-button {
   display: flex;
   align-items: center;

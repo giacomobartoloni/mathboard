@@ -1,0 +1,12 @@
+{
+  "name": "mathboard-r2-integration",
+  "compatibility_date": "2026-02-13",
+  "send_metrics": false,
+  "r2_buckets": [
+    {
+      "binding": "BOARD_SHARES",
+      "bucket_name": "mathboard-r2-integration-local",
+      "remote": false
+    }
+  ]
+}

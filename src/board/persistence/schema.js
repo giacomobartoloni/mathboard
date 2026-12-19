@@ -58,9 +58,9 @@ const ERROR_MESSAGES = Object.freeze({
 })
 
 export class BoardDocumentError extends Error {
-  constructor(code, detail) {
+  constructor(code, detail, { cause } = {}) {
     const base = ERROR_MESSAGES[code] || 'Board document error.'
-    super(detail ? `${base} ${detail}` : base)
+    super(detail ? `${base} ${detail}` : base, cause ? { cause } : undefined)
     this.name = 'BoardDocumentError'
     this.code = code
   }

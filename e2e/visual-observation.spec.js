@@ -19,7 +19,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import { test, expect } from '@playwright/test'
 import { gotoBoard } from './fixtures.js'
-import { selectTool, selectShape } from './helpers/board.js'
+import { drawCircleOnCanvas, selectTool, selectShape } from './helpers/board.js'
 import { clickOnCanvas, dragOnCanvas, getBoardState, waitForState } from './helpers/canvas.js'
 import { captureBoardView } from './helpers/visual-observation.js'
 
@@ -47,8 +47,7 @@ async function buildExplanation(page) {
   await clickOnCanvas(page, { x: formula.left + formula.width / 2, y: formula.top + formula.height / 2, clickCount: 2 })
   await expect(page.getByLabel('LaTeX Formula:')).toHaveValue(latex)
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
-  await selectShape(page, 'Circle')
-  await dragOnCanvas(page, { x1: 700, y1: 235, x2: 830, y2: 365 })
+  await drawCircleOnCanvas(page, { x1: 700, y1: 235, x2: 830, y2: 365 })
   await addText(page, '2. Substitute, then simplify', 140, 470)
   // Create the frame last: existing objects intercept Text/Formula insertion.
   await selectShape(page, 'Rectangle')

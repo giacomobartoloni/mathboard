@@ -60,6 +60,10 @@ a:hover {
   top: 0.5rem;
 }
 
+.skip-link:hover {
+  color: #fff;
+}
+
 .site-header,
 .site-footer,
 main {

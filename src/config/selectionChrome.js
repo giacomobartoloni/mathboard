@@ -17,6 +17,7 @@ You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+import { Control, controlsUtils } from 'fabric'
 import { normalizeBoardTheme } from './themes.js'
 
 /**
@@ -74,6 +75,57 @@ const HIDDEN_SIDE_CONTROLS = Object.freeze({
   mb: false,
   ml: false,
 })
+const VISIBLE_SIDE_CONTROLS = Object.freeze({
+  mt: true,
+  mr: true,
+  mb: true,
+  ml: true,
+})
+
+// Rectangles can change their intrinsic dimensions without scaling the stroke.
+const RECT_SIDE_CONTROLS = {
+  ...controlsUtils.createResizeControls(),
+  mt: new Control({
+    x: 0,
+    y: -0.5,
+    actionHandler: controlsUtils.changeHeight,
+    cursorStyleHandler: controlsUtils.scaleSkewCursorStyleHandler,
+    actionName: 'resizing',
+  }),
+  mb: new Control({
+    x: 0,
+    y: 0.5,
+    actionHandler: controlsUtils.changeHeight,
+    cursorStyleHandler: controlsUtils.scaleSkewCursorStyleHandler,
+    actionName: 'resizing',
+  }),
+}
+
+// Curves retain their native scale transform. Opt into a uniform stroke only
+// when a side handle scales the shape, preserving existing board appearance.
+const curveControls = controlsUtils.createObjectDefaultControls()
+const CURVE_SIDE_CONTROLS = Object.fromEntries(
+  Object.keys(VISIBLE_SIDE_CONTROLS).map(key => {
+    const control = curveControls[key]
+    const scaleWithUniformStroke = controlsUtils.wrapWithFixedAnchor((event, transform, x, y) => {
+      const { target } = transform
+      target.set('strokeUniform', true)
+      const changed = control.actionHandler(event, transform, x, y)
+      if (!changed) target.set('strokeUniform', false)
+      return changed
+    })
+    return [key, new Control({
+      ...control,
+      actionHandler(event, transform, x, y) {
+        const action = control.getActionName(event, this, transform.target)
+        if (transform.target.strokeUniform || !action.startsWith('scale')) {
+          return control.actionHandler(event, transform, x, y)
+        }
+        return scaleWithUniformStroke(event, transform, x, y)
+      },
+    })]
+  }),
+)
 
 const CANVAS_MARQUEE_KEYS = [
   'selectionColor',
@@ -103,7 +155,18 @@ export function applySelectionObjectChrome(object, objectChrome) {
   const themeChrome = { ...objectChrome }
   delete themeChrome.padding
   object.set(themeChrome)
-  object.setControlsVisibility?.(HIDDEN_SIDE_CONTROLS)
+  // Side handles are meaningful for planar shapes. Keep them hidden on text,
+  // lines, paths, formulas, Groups and transient ActiveSelections.
+  const isRect = object.isType?.('Rect')
+  const isCurve = object.isType?.('Circle', 'Ellipse')
+  const sideControls = isRect ? RECT_SIDE_CONTROLS : isCurve ? CURVE_SIDE_CONTROLS : null
+  if (sideControls && object.controls?.mt !== sideControls.mt) {
+    object.controls = { ...object.controls, ...sideControls }
+    // Regenerate the curve cache during scaling so the preview stroke stays uniform.
+    if (isCurve) object.set('noScaleCache', false)
+  }
+  const stretchable = isRect || isCurve
+  object.setControlsVisibility?.(stretchable ? VISIBLE_SIDE_CONTROLS : HIDDEN_SIDE_CONTROLS)
 
   const isGroup = typeof object.isType === 'function' && object.isType('Group')
   if (!isGroup || typeof object.getObjects !== 'function') return

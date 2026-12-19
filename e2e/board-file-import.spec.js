@@ -21,6 +21,7 @@ const boardFile = (name, title) => ({
 })
 
 test('Import button opens native picker and creates an independent local board', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   const initial = await gotoBoard(page)
   await page.setViewportSize({ width: 320, height: 800 })
   await page.getByRole('button', { name: 'Open Board library' }).click()
@@ -28,10 +29,26 @@ test('Import button opens native picker and creates an independent local board',
   const plus = panel.getByRole('button', { name: 'New board' })
   const importButton = panel.getByRole('button', { name: 'Import board' })
   const search = panel.getByRole('textbox', { name: 'Find or create a board' })
-  const [plusBox, importBox, searchBox] = await Promise.all([plus.boundingBox(), importButton.boundingBox(), search.boundingBox()])
+  await expect(plus).toBeVisible()
+  await expect(importButton).toBeVisible()
+  await expect(importButton).toBeEnabled()
+  await expect(search).toBeVisible()
+  await expect(panel).toHaveCSS('transform', 'none')
+
+  // Sample all controls in one browser task so animation frames cannot mix coordinates.
+  const [plusBox, importBox, searchBox] = await panel.evaluate(element => [
+    'button[aria-label="New board"]',
+    'button[aria-label="Import board"]',
+    '#board-library-search-input',
+  ].map(selector => {
+    const { x, width } = element.querySelector(selector).getBoundingClientRect()
+    return { x, width }
+  }))
   expect(importBox.x).toBeGreaterThan(plusBox.x + plusBox.width)
   expect(searchBox.x).toBeGreaterThan(importBox.x + importBox.width)
   expect(searchBox.width).toBeGreaterThan(80)
+  expect(plusBox.x).toBeGreaterThanOrEqual(0)
+  expect(searchBox.x + searchBox.width).toBeLessThanOrEqual(320)
 
   // The native picker must not filter out .mathboard custom extensions.
   await expect(panel.locator('input[type="file"]')).not.toHaveAttribute('accept')
@@ -52,6 +69,8 @@ test('Import button opens native picker and creates an independent local board',
 test('dropping a legacy .mathboard.json file highlights the panel and opens the copy', async ({ page }) => {
   const initial = await gotoBoard(page)
   await page.getByRole('button', { name: 'Open Board library' }).click()
+  const panel = page.getByRole('dialog', { name: 'Board library' })
+  await expect(panel.getByRole('button', { name: 'Import board' })).toBeEnabled()
   const highlighted = await page.evaluate(async json => {
     const panel = document.getElementById('library-sidebar-panel')
     const transfer = new DataTransfer()
@@ -91,6 +110,8 @@ test('invalid input keeps the current board and allows retry with the same picke
 test('dropping multiple files fails without replacing the active board', async ({ page }) => {
   const initial = await gotoBoard(page)
   await page.getByRole('button', { name: 'Open Board library' }).click()
+  const panel = page.getByRole('dialog', { name: 'Board library' })
+  await expect(panel.getByRole('button', { name: 'Import board' })).toBeEnabled()
   await page.evaluate(json => {
     const panel = document.getElementById('library-sidebar-panel')
     const transfer = new DataTransfer()
@@ -99,7 +120,6 @@ test('dropping multiple files fails without replacing the active board', async (
     }
     panel.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }))
   }, JSON.stringify(document('Duplicate')))
-  const panel = page.getByRole('dialog', { name: 'Board library' })
   await expect(panel.getByRole('alert')).toContainText('one .mathboard file at a time')
   expect((await getBoardState(page)).boardId).toBe(initial.boardId)
 })

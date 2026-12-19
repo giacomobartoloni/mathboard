@@ -39,13 +39,14 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 import { workspaceSafeArea } from "../board/layout/workspaceSafeArea.js";
 import { markRaw, toRaw } from "vue";
 import { plotSemanticProps } from '../plots/plotSpec.js';
-import { Canvas, Pattern, PencilBrush, Shadow, InteractiveFabricObject, ActiveSelection, Group } from "fabric";
+import { Canvas, PencilBrush, Shadow, InteractiveFabricObject, ActiveSelection, Group } from "fabric";
 import { wheelZoomLevel } from "../board/viewport/wheelZoom.js";
 import * as fabric from "fabric";
 import fabricStaticCanvas from "./fabricStaticCanvas";
-import { paletteColorFromSelection } from "../config/colors";
+import { paletteColorFromSelection, syncObjectAutoInk } from "../config/colors";
 import { BOARD_THEMES, INK_MODE_AUTO, INK_MODE_FIXED, normalizeBoardTheme } from "../config/themes";
 import { extendedShapeInkPatch } from '../board/objects/shapeInk.js';
+import { createBoardGridPattern } from '../board/presentation/createBoardGridPattern.js';
 import { buildFormulaFromSemanticSpec } from "../formulas/buildFormulaFromSemanticSpec.js";
 import { BoardController, BOARD_CONTROLLER_ERROR_CODES } from "../board/BoardController.js";
 import { BoardLifecycle } from "../board/BoardLifecycle.js";
@@ -87,6 +88,7 @@ import { SelectionMutations } from "../board/interactions/SelectionMutations.js"
 import { ShapeGesture } from "../board/interactions/ShapeGesture.js";
 import { TextInsertionSession } from "../board/interactions/TextInsertionSession.js";
 import { PanGesture } from "../board/interactions/PanGesture.js";
+import { TouchNavigation } from "../board/interactions/TouchNavigation.js";
 import { createBoardOperationAnalytics } from "../board/analytics/BoardOperationAnalytics.js";
 import {
   trackEvent,
@@ -125,7 +127,6 @@ const CANVAS_EVENTS = [
   "dragover", "dragenter", "dragleave", "drop"
 ];
 
-const GRID_SIZE = 40;
 // Ink colors deliberately omitted: the default ink follows the active board theme
 // for objects created afterwards (see boardThemeConfig().defaultInk).
 const DEFAULT_BRUSH_CONFIG = {
@@ -202,6 +203,7 @@ export default {
     this._geometryEditing = null;
     this._shapeGesture = null;
     this._panGesture = null;
+    this._touchNavigation = null;
     this._textInsertion = null;
     this._wasSidebarPinned = false;
     // Services stay off data() so they are not reactive proxies.
@@ -348,7 +350,7 @@ export default {
     /** Immutable, read-only interaction flags for the local visual capture bridge. */
     readInteractionState() {
       return {
-        pan: Boolean(this._panGesture?.isActive()),
+        pan: Boolean(this._panGesture?.isActive() || this._touchNavigation?.isActive()),
         shape: Boolean(this._shapeGesture?.isActive()),
         pencil: Boolean(this._pencilGesture),
         transform: Boolean(this._pendingTransform),
@@ -402,39 +404,8 @@ export default {
       canvas.width = canvas.offsetWidth;
       canvas.height = canvas.offsetHeight;
     },
-    createGridPattern() {
-      const patternCanvas = document.createElement('canvas');
-      const ctx = patternCanvas.getContext('2d');
-
-      patternCanvas.width = GRID_SIZE;
-      patternCanvas.height = GRID_SIZE;
-
-      // Board theme drives the board background and grid colors.
-      ctx.fillStyle = this.boardThemeConfig.background;
-      ctx.fillRect(0, 0, GRID_SIZE, GRID_SIZE);
-
-      ctx.strokeStyle = this.boardThemeConfig.grid;
-      ctx.lineWidth = 1;
-      
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(0, GRID_SIZE);
-      ctx.stroke();
-      
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(GRID_SIZE, 0);
-      ctx.stroke();
-      
-      return patternCanvas;
-    },
     setBackgroundPattern() {
-      const pattern = new Pattern({
-        source: this.createGridPattern(),
-        repeat: 'repeat'
-      });
-      
-      this.canvas.backgroundColor = pattern;
+      this.canvas.backgroundColor = createBoardGridPattern(this.boardThemeConfig);
       this.canvas.renderAll();
     },
     /**
@@ -444,27 +415,10 @@ export default {
      * Walks into permanent Groups (and ActiveSelection) so stamp kits follow theme.
      */
     _syncObjectAutoInk(object, config) {
-      if (!object) return;
-      if (this._boardObjectPolicy.isPlot(object)) { object.applyTheme(config); return; }
-      if (object.mathboardInkMode !== INK_MODE_AUTO) return;
-      if (this._boardObjectPolicy.isFormula(object)) {
-        this._formulaRenderer.syncInk(object, config);
-        return;
-      }
-      // Explicit no-paint surfaces stay transparent during update and replay.
-      const painted = (value) => value !== null && value !== undefined && value !== ""
-        && !["none", "transparent"].includes(String(value).trim().toLowerCase());
-      const extended = extendedShapeInkPatch(object, config.defaultInk);
-      if (extended) {
-        object.set(extended);
-      } else if (object.isType(...STROKE_INK_TYPES)) {
-        const patch = {};
-        if (painted(object.stroke)) patch.stroke = config.defaultInk;
-        if (object.isType("Circle") && painted(object.fill)) patch.fill = config.defaultInk;
-        object.set(patch);
-      } else if (object.isType(...FILL_INK_TYPES) && painted(object.fill)) {
-        object.set("fill", config.defaultInk);
-      }
+      syncObjectAutoInk(object, config, {
+        formulaRenderer: this._formulaRenderer,
+        objectPolicy: this._boardObjectPolicy,
+      });
     },
     syncAutoInk(config) {
       const apply = (object) => {
@@ -597,7 +551,8 @@ export default {
       this.canvas.requestRenderAll();
     },
     _panelAllowed() {
-      if (this.selectionPanelSuspended || this._selectionGesture || this._panGesture?.isActive()) return false;
+      if (this.selectionPanelSuspended || this._selectionGesture || this._panGesture?.isActive()
+        || this._touchNavigation?.isActive()) return false;
       return this.selectedTool === "select" || this.selectedTool === "pan";
     },
     _hideSelectionPanel() {
@@ -1519,6 +1474,14 @@ export default {
         },
       });
       this._panGesture.enableMiddleMouse();
+      this._touchNavigation = new TouchNavigation({
+        canvas: this.canvas,
+        canStart: () => this.sessionReady && this._boardLifecycle.isReady(),
+        panWithOneFinger: () => this.selectedTool === 'pan',
+        onStart: () => this._hideSelectionPanel(),
+        onFinish: () => this.refreshSelectionPanel(),
+        onViewportChanged: () => this.$emit('zoom-changed', this.canvas.getZoom()),
+      });
       this._textInsertion = new TextInsertionSession({
         canvas: this.canvas,
         getInk: () => this.activeInk,
@@ -1595,6 +1558,7 @@ export default {
     this._clearGeometryEditing();
     this._shapeGesture?.dispose();
     this._textInsertion?.dispose();
+    this._touchNavigation?.dispose();
     this._panGesture?.dispose();
     this.$refs.boardRoot.removeEventListener('wheel', this.onWheelZoom);
     this._boardResizeObserver?.disconnect();
@@ -1732,5 +1696,6 @@ div#boardcontainer:focus {
 #boardcontainer canvas {
   width: 100%;
   height: 100%;
+  touch-action: none;
 }
 </style>

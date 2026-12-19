@@ -19,6 +19,7 @@ source of truth or its semantic persistence format.
 | `base` | Existing | `x^2` | Core TeX |
 | `ams` | Existing | `\begin{bmatrix}a&b\\c&d\end{bmatrix}` | AMS constructs |
 | `boldsymbol` | Existing | `\boldsymbol{\alpha}` | Regression for issue #124 |
+| `configmacros` | Explicitly enabled | `\bm{x}`, `{\bm x}` | One-argument alias for `\boldsymbol`; source LaTeX remains unchanged |
 | `newcommand` | Existing | `\newcommand{\foo}{x}\foo` | Isolate macros across formulas |
 | `noundefined` | Existing | — | **Risk:** unknown commands can render as text rather than a failing `merror` |
 | `textmacros` | Existing | `\text{Area}` | Text in math |
@@ -35,6 +36,7 @@ examples only, not all macros/options provided by the package.
 
 | Command / family | KaTeX preview | MathJax board (with packages enabled) | MathBoard behavior |
 | --- | --- | --- | --- |
+| `\bm{x}`, `{\bm x}` | Supported | Configured alias to `\boldsymbol{#1}` | Same board glyphs as `\boldsymbol`; original LaTeX retained |
 | `\cancel{B}`, `\bcancel{x}`, `\xcancel{x}` | Supported | Supported by `cancel` | Intended to work; check both preview and Fabric paths |
 | `\cancelto{0}{x}` | **Unsupported** | Supported by `cancel` | **Not available through the Formula modal** with current strict KaTeX validation |
 | `\coloneqq`, `\xhookrightarrow` | Supported | Supported by `mathtools` | Intended to work for documented cases |
@@ -53,9 +55,13 @@ validation/UX issue is tracked separately in
 ## Verification
 
 - Unit: `npm run test:unit` exercises both KaTeX acceptance and MathJax
-  output, including a structural `menclose` check for the cancel variants.
+  output, including SVG equivalence of `\bm` and `\boldsymbol` (ignoring source-only
+  `data-latex` metadata) for the
+  tested Latin, Greek, operator, grouped and recurrence expressions, and a
+  structural `menclose` check for the cancel variants.
 - Browser: `npm run test:e2e` checks the KaTeX modal, Fabric vector
-  materialization, cancellation editing, and undo/redo.
+  materialization, `\bm`/`\boldsymbol` geometry parity, formula editing,
+  and undo/redo.
 - Gate: `npm run lint`, `npm run build`, and
   `npm run assert:no-e2e-hook`.
 - Manual QA still required: visually inspect diagonal strike and X strokes
@@ -68,5 +74,6 @@ validation/UX issue is tracked separately in
 
 - [KaTeX supported functions](https://katex.org/docs/supported)
 - [KaTeX support table](https://katex.org/docs/support_table)
+- [MathJax configmacros](https://docs.mathjax.org/en/v4.1/input/tex/extensions/configmacros.html)
 - [MathJax TeX extensions](https://docs.mathjax.org/en/latest/input/tex/extensions/index.html)
 - Prior fix: [MathBoard issue #124](https://github.com/giacomobartoloni/mathboard/issues/124)

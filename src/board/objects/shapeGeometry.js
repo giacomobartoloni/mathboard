@@ -51,6 +51,8 @@ export function invalidPathField(path) {
 
 /** Shared geometry checks at create, document and Stamp boundaries. */
 export function hasValidShapeGeometry(node) {
+  if ((node.type === 'circle' || node.type === 'ellipse')
+    && node.strokeUniform !== undefined && typeof node.strokeUniform !== 'boolean') return false
   if (node.type === 'ellipse') {
     return ['rx', 'ry'].every((key) => Number.isFinite(node[key]) && node[key] >= 0)
   }
@@ -74,6 +76,7 @@ export function hasValidShapeGeometry(node) {
 /** Intrinsic coordinates: one open shaft followed by one closed terminal head. */
 export function makeArrowPath({ x1, y1, x2, y2, headLength = 16, headWidth = 12 }) {
   const length = Math.hypot(x2 - x1, y2 - y1)
+  if (length === 0) return [['M', x1, y1]]
   const ux = (x2 - x1) / length
   const uy = (y2 - y1) / length
   const effectiveHead = Math.min(headLength, length)

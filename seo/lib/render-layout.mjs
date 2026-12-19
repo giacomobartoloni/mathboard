@@ -35,7 +35,8 @@ function renderLanguageLinks(page) {
 
 function renderHreflang(page) {
   if (!page.alternates?.length) return ''
-  const entries = [...page.alternates, { lang: 'x-default', path: '/math-whiteboard/' }]
+  const defaultPath = page.alternates.find(({ lang }) => lang === 'en')?.path || page.alternates[0].path
+  const entries = [...page.alternates, { lang: 'x-default', path: defaultPath }]
   return entries.map(({ lang, path }) =>
     '<link rel="alternate" hreflang="' + escapeHtml(lang) + '" href="' +
     escapeHtml(ORIGIN + path) + '">'

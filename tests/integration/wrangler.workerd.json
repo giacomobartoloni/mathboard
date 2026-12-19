@@ -1,0 +1,23 @@
+{
+  "name": "mathboard-remote-mcp-workerd-test",
+  "main": "./workingBoardsWorker.js",
+  "compatibility_date": "2026-02-13",
+  "send_metrics": false,
+  "r2_buckets": [
+    {
+      "binding": "BOARD_SHARES",
+      "bucket_name": "mathboard-remote-mcp-workerd-synthetic",
+      "remote": false
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "SHARE_RATE_LIMITER",
+      "namespace_id": "91827",
+      "simple": {
+        "limit": 10,
+        "period": 60
+      }
+    }
+  ]
+}

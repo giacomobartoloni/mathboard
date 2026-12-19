@@ -311,6 +311,41 @@ test('E2E-P0-005f boldsymbol preview matches editable vector insertion', async (
   expect(state.objects.find((object) => object.latex === editedLatex).childCount).toBeGreaterThan(0)
 })
 
+test('bm preview matches the corresponding boldsymbol vector and preserves LaTeX', async ({ page }) => {
+  await gotoBoard(page)
+  const latex = String.raw`{\bm v}_i = {\bm v}_{i-1} + {\bm s}_i \dot{q}_i`
+  const referenceLatex = String.raw`{\boldsymbol v}_i = {\boldsymbol v}_{i-1} + {\boldsymbol s}_i \dot{q}_i`
+  let state = await insertFormula(page, { latex: referenceLatex, x: 300, y: 180 })
+  const reference = state.objects.find((object) => object.latex === referenceLatex)
+  await selectTool(page, 'Formula')
+  await clickOnCanvas(page, { x: 300, y: 310 })
+  const latexInput = page.getByLabel('LaTeX Formula:')
+  await latexInput.fill(latex)
+  await expect(page.locator('.preview-box .katex')).toBeVisible()
+  await page.getByRole('button', { name: 'Insert', exact: true }).click()
+  state = await waitForState(page,
+    (s) => s.objects.some((object) => object.latex === latex), { timeout: 15000 })
+  const formula = state.objects.find((object) => object.latex === latex)
+  expect(formula.isVectorFormula).toBe(true)
+  expect(formula.childCount).toBeGreaterThan(0)
+  expect(formula.childCount).toBe(reference.childCount)
+  expect(formula.width).toBeCloseTo(reference.width)
+
+  await dblclickFormula(page, formula)
+  await expect(latexInput).toHaveValue(latex)
+  const editedLatex = String.raw`{\bm x}`
+  await latexInput.fill(editedLatex)
+  await page.getByRole('button', { name: 'Update', exact: true }).click()
+  state = await waitForState(page,
+    (s) => s.history.tipType === 'replace' && s.objects.some((o) => o.latex === editedLatex),
+    { timeout: 15000 })
+  expect(state.objects.find((object) => object.latex === editedLatex).isVectorFormula).toBe(true)
+  await clickUndo(page)
+  await waitForState(page, (s) => s.objects.some((o) => o.latex === latex))
+  await clickRedo(page)
+  await waitForState(page, (s) => s.objects.some((o) => o.latex === editedLatex))
+})
+
 test('E2E-P0-005i cancel preview creates an editable vector strike-through', async ({ page }) => {
   await gotoBoard(page)
   const plainLatex = 'A+B'

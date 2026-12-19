@@ -18,31 +18,38 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 -->
 
 <template>
-  <div class="zoom-panel" role="toolbar" aria-label="Board view and history">
+  <div class="zoom-panel" role="toolbar" :aria-label="toolbarLabel">
     <div class="control-group" role="group" aria-label="Zoom">
-      <button class="zoom-button" type="button" aria-label="Zoom out" title="Zoom Out (Ctrl+-)" @click="$emit('zoom-out')">−</button>
+      <button class="zoom-button" type="button" aria-label="Zoom out" :title="zoomOutTitle" :disabled="disabled" @click="$emit('zoom-out')">−</button>
       <button class="zoom-button reset" type="button" :aria-label="`Reset zoom to 100% (current ${zoomPercentage}%)`"
-        title="Reset Zoom (Ctrl+0)" @click="$emit('reset-zoom')">{{ zoomPercentage }}%</button>
-      <button class="zoom-button" type="button" aria-label="Zoom in" title="Zoom In (Ctrl+=)" @click="$emit('zoom-in')">+</button>
+        :title="resetZoomTitle" :disabled="disabled" @click="$emit('reset-zoom')">{{ zoomPercentage }}%</button>
+      <button class="zoom-button" type="button" aria-label="Zoom in" :title="zoomInTitle" :disabled="disabled" @click="$emit('zoom-in')">+</button>
     </div>
-    <span class="divider" aria-hidden="true"></span>
-    <div class="control-group" role="group" aria-label="History">
-      <button class="zoom-button" type="button" aria-label="Undo" title="Undo (Ctrl+Z)" @click="$emit('undo')">
+    <span v-if="showFit" class="divider" aria-hidden="true"></span>
+    <div v-if="showFit" class="control-group" role="group" aria-label="Board layout">
+      <button class="zoom-button fit-button" type="button" aria-label="Fit to board" title="Fit to board"
+        :disabled="disabled" @click="$emit('fit')">
+        <font-awesome-icon aria-hidden="true" :icon="['fas', 'arrows-to-dot']" />
+      </button>
+    </div>
+    <span v-if="showHistory" class="divider" aria-hidden="true"></span>
+    <div v-if="showHistory" class="control-group" role="group" aria-label="History">
+      <button class="zoom-button" type="button" aria-label="Undo" title="Undo (Ctrl+Z)" :disabled="disabled" @click="$emit('undo')">
         <font-awesome-icon :icon="['fas', 'undo']" />
       </button>
-      <button class="zoom-button" type="button" aria-label="Redo" title="Redo (Ctrl+Shift+Z or Ctrl+Y)" @click="$emit('redo')">
+      <button class="zoom-button" type="button" aria-label="Redo" title="Redo (Ctrl+Shift+Z or Ctrl+Y)" :disabled="disabled" @click="$emit('redo')">
         <font-awesome-icon :icon="['fas', 'redo']" />
       </button>
     </div>
     <span class="divider" aria-hidden="true"></span>
     <div class="control-group" role="group" aria-label="Display">
       <button type="button" class="zoom-button theme-toggle" :title="themeToggleLabel" :aria-label="themeToggleLabel"
-        @click="$emit('cycle-theme')">
+        :disabled="disabled" @click="$emit('cycle-theme')">
         <font-awesome-icon :icon="['fas', themeIcon]" />
       </button>
       <button v-if="fullscreenSupported" type="button" class="zoom-button fullscreen-toggle"
         :title="fullscreenLabel" :aria-label="fullscreenLabel" :aria-pressed="isFullscreen ? 'true' : 'false'"
-        @click="$emit('toggle-fullscreen')">
+        :disabled="disabled" @click="$emit('toggle-fullscreen')">
         <font-awesome-icon :icon="['fas', fullscreenIcon]" />
       </button>
     </div>
@@ -76,12 +83,40 @@ export default {
     fullscreenSupported: {
       type: Boolean,
       default: true
-    }
+    },
+    showHistory: {
+      type: Boolean,
+      default: true,
+    },
+    showFit: {
+      type: Boolean,
+      default: false,
+    },
+    showShortcuts: {
+      type: Boolean,
+      default: true,
+    },
+    disabled: {
+      type: Boolean,
+      default: false,
+    },
   },
-  emits: ['zoom-in', 'zoom-out', 'reset-zoom', 'undo', 'redo', 'cycle-theme', 'toggle-fullscreen'],
+  emits: ['zoom-in', 'zoom-out', 'reset-zoom', 'fit', 'undo', 'redo', 'cycle-theme', 'toggle-fullscreen'],
   computed: {
     zoomPercentage() {
       return Math.round(this.zoomLevel * 100)
+    },
+    toolbarLabel() {
+      return this.showHistory ? 'Board view and history' : 'Board viewing controls'
+    },
+    zoomOutTitle() {
+      return this.showShortcuts ? 'Zoom Out (Ctrl+-)' : 'Zoom out'
+    },
+    zoomInTitle() {
+      return this.showShortcuts ? 'Zoom In (Ctrl+=)' : 'Zoom in'
+    },
+    resetZoomTitle() {
+      return this.showShortcuts ? 'Reset Zoom (Ctrl+0)' : 'Reset zoom to 100%'
     },
     currentBoardTheme() {
       return normalizeBoardTheme(this.boardTheme)
@@ -150,6 +185,11 @@ export default {
   transform: translateY(0);
 }
 
+.zoom-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
 .zoom-button:focus-visible {
   outline: 2px solid var(--selected-bg);
   outline-offset: 2px;
@@ -160,6 +200,11 @@ export default {
   font-weight: 600;
   color: var(--text-secondary);
   min-width: 52px;
+}
+
+.zoom-button.fit-button {
+  min-width: 52px;
+  font-size: 13px;
 }
 
 .divider {

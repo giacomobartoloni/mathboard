@@ -58,7 +58,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         </nav>
         <div class="reading-intro privacy-heading">
             <h1>Privacy Policy</h1>
-            <p class="last-updated">Last updated: October 28, 2026</p>
+            <p class="last-updated">Last updated: December 10, 2026</p>
         </div>
 
         <section>
@@ -67,12 +67,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 MathBoard is a free, open-source mathematics whiteboard available at
                 <code>mathboard.app</code> and as an installed desktop application.
                 This notice explains which information stays on your device and which
-                technical information may be processed when you visit the website,
-                use product analytics, or contact the project.
+                information may be processed when you visit the website, use optional cloud
+                sharing or Model Context Protocol (MCP) integrations, use product analytics,
+                or contact the project. See also our <a href="/terms-of-service.html">Terms of Service</a>.
             </p>
             <p>
-                For privacy questions and requests, the project maintainer and contact
-                is Giacomo Bartoloni. Contact details appear in section 12.
+                For privacy questions and requests, the controller for MathBoard's own processing is the project maintainer,
+                Giacomo Bartoloni. Contact details appear in section 12.
             </p>
         </section>
 
@@ -122,9 +123,49 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             </p>
             <p>
                 Desktop analytics drops events while offline or when the WebView exposes
-                a Do Not Track value of <code>1</code> or <code>yes</code>. Some WebViews
+                a Do Not Track value of <code>1</code> or <code>yes</code>, or Global Privacy Control.
+                Some WebViews
                 may not expose an operating-system Do Not Track setting. Events are not
                 stored persistently or retried. Development builds do not send analytics.
+            </p>
+
+            <h3>2.3.1 MCP product analytics</h3>
+            <p>
+                When local MCP is used in the production desktop application, MathBoard
+                records categorical usage events through the existing desktop analytics
+                transport, including successful board operations, first accepted command
+                and categories of successful read or library commands. The local MCP
+                permission switch is not an analytics consent switch. The existing
+                desktop privacy controls apply.
+            </p>
+            <p>
+                Remote MCP product analytics is disabled in the initial release configuration.
+                If separately enabled after privacy and release review, Remote MCP Apps may send categorical
+                viewer events through the MathBoard MCP server to Simple Analytics.
+                These describe rendering, refresh, discrete controls and attempts to open
+                an editable copy, with app version and a coarse host category where available.
+                The viewer does not load a third-party analytics script and drops events
+                when exposed Do Not Track, Global Privacy Control or offline signals apply.
+                No board content, prompts, screenshots, decryption keys, board or conversation
+                identifiers, raw host information or user identifiers are included.
+                Missing privacy signals do not establish consent. Delivery is best effort,
+                with no persistent queue or retry.
+                Separately enabled remote authoring analytics may record confirmed object
+                creation, deletion and formula or plot edits using the same functional
+                categories as the editor, without host identity or board contents. The MCP
+                server drops events when the request exposes Do Not Track or Global Privacy
+                Control; the host may not forward the end user's preferences. Both remote viewer and remote authoring analytics remain disabled until their
+                separate privacy and release review is complete.
+                An imported share originating from Remote MCP may carry a categorical
+                source in the existing successful import event, not an individual tracking ID.
+                The provider receives ordinary technical connection data from the sender.
+            </p>
+            <p>
+                MCP tool processing itself is separate from product analytics. A connected
+                AI assistant may process board content under its own privacy terms; local
+                MCP does not guarantee local processing by that assistant. Remote working
+                boards and immutable shares are encrypted at rest, but the remote server
+                and delegated AI host can access plaintext during authorized tool processing.
             </p>
 
             <h3>2.4 Optional encrypted board sharing</h3>
@@ -162,6 +203,68 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 does not eliminate the technical request data processed by the hosting
                 and analytics providers.
             </p>
+
+            <h3>2.7 Remote MCP authoring and viewer</h3>
+            <p>
+                When Remote MCP is available and you connect a compatible AI assistant,
+                such as ChatGPT or Claude, you can ask it to create and modify temporary
+                working boards. The initial public service is designed to work without
+                a MathBoard account. This is separate from the local editor and its
+                optional browser-encrypted sharing feature. The assistant sends MCP
+                tool requests to MathBoard over HTTPS, including the board title,
+                text, LaTeX formulas, plot specifications, object properties and
+                references needed to perform the requested operations. MathBoard does
+                not need your full conversation or account profile to provide this
+                workflow; only send the information needed for your board.
+            </p>
+            <p>
+                The server generates an opaque board identifier and a random encryption
+                key. Together they act as an access capability: anyone holding them
+                can access or modify that working board through the service until it
+                expires, subject to version and other validation checks. There is no
+                account-based board recovery or public directory of working boards.
+                The capability is returned to the connected host so it can perform
+                subsequent authorized tool calls. Keep it private; do not include it
+                in public messages, screenshots, issue reports or email.
+            </p>
+            <p>
+                MathBoard's Cloudflare Worker processes board content and the key
+                in plaintext as necessary to execute requests. The working document
+                is encrypted using AES-256-GCM before being stored in private R2
+                storage. The storage contains ciphertext, an opaque identifier and
+                expiration metadata, not the decryption key. The host may also receive
+                board content and capabilities in tool inputs, results or its embedded
+                viewer. This is encryption at rest, not end-to-end encryption against
+                the Worker or the AI host.
+            </p>
+            <p>
+                Selecting <strong>Open in MathBoard</strong> in the viewer creates an
+                independently encrypted snapshot of the displayed version with a new
+                key and a share link. The server stores its ciphertext, expiry and
+                source-board identifier, source version and share-origin category for
+                publication recovery and import attribution. Anyone with the full
+                link can decrypt and import the snapshot. Imported editor copies are
+                independent of the remote working board; editing one does not update
+                the other.
+            </p>
+            <p>
+                The AI host may retain your conversation, tool inputs and results,
+                content, capabilities or links under its own terms and privacy
+                settings. See the <a href="https://openai.com/policies/privacy-policy/">OpenAI Privacy Policy</a>
+                or <a href="https://www.anthropic.com/legal/privacy">Anthropic Privacy Policy</a>
+                when using those services. MathBoard cannot control their retention or
+                delete their copies. Cloudflare also processes connection and request
+                information for delivery, security and rate limiting. Product analytics
+                for the remote authoring and viewer is separate and disabled in the
+                initial release configuration.
+            </p>
+            <p>
+                Remote processing is optional, but the necessary board content and
+                capability must be provided for the requested remote operation to
+                work. You can instead use the standalone editor without Remote MCP.
+                Avoid entering sensitive personal information, confidential material,
+                or identifying information about students in remote boards or prompts.
+            </p>
         </section>
 
         <section>
@@ -188,7 +291,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             </p>
             <ul>
                 <li><strong>Website delivery and security:</strong> Technical request and security information may be processed to provide a reliable service and protect against abuse, based on legitimate interests (Article 6(1)(f) GDPR).</li>
-                <li><strong>Optional encrypted board sharing:</strong> When requested, ciphertext and expiry metadata are processed to provide the share link and to enforce its expiration. This is a user-initiated transfer, separate from product analytics.</li>
+                <li><strong>Optional encrypted board sharing and Remote MCP:</strong> Where personal data of the requesting user must be processed to perform the requested service under our Terms of Service, the basis is contractual necessity (Article 6(1)(b) GDPR). This includes providing the requested encrypted share or remote board operations. Service security, abuse prevention and enforcement of expiry rely on legitimate interests (Article 6(1)(f) GDPR). These purposes are separate from product analytics.</li>
+                <li><strong>Legal obligations:</strong> Where applicable, information needed to comply with privacy rights requests or other legal obligations is processed under Article 6(1)(c) GDPR.</li>
                 <li><strong>Project support:</strong> When you voluntarily send an email, its contents and contact details are used to respond to you, based on legitimate interests in handling correspondence (Article 6(1)(f) GDPR).</li>
                 <li><strong>Product statistics:</strong> Simple Analytics is configured to produce privacy-focused pageview and product-event statistics without user or device identifiers. To the extent any incidental personal data is processed in delivering these measurements, the purpose is improving MathBoard through aggregate usage insights, based on legitimate interests (Article 6(1)(f) GDPR), subject to any applicable ePrivacy requirements.</li>
             </ul>
@@ -202,16 +306,19 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <section>
             <h2>5. Data Security</h2>
             <p>
-                Boards remain locally stored by default. Cloud sharing is an optional,
-                explicit encrypted transfer; the server cannot decrypt the uploaded snapshot
-                without the full link key. The link itself grants access and should be
-                handled as sensitive information. 
-                We recommend:
+                Standalone boards remain locally stored by default. Ordinary cloud sharing
+                from the editor encrypts the snapshot before upload; the share API does not
+                receive its decryption key. Remote MCP differs as described in section 2.7:
+                the Worker and the connected AI host can process the plaintext and key.
+                Working-board capabilities and full share links grant access and should be
+                treated as confidential. We recommend:
             </p>
             <ul>
                 <li>Regularly backing up your work by exporting it</li>
                 <li>Using a secure browser with up-to-date security patches</li>
                 <li>Being cautious when using shared or public computers</li>
+                <li>Keeping working-board capabilities and full share links private</li>
+                <li>Using the standalone editor for material that should not be processed by a remote service or AI host</li>
             </ul>
         </section>
 
@@ -222,9 +329,24 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 delete them, clear the applicable browser or WebView storage, or uninstall
                 the application (subject to your device's storage behaviour). You can also
                 remove individual saved boards using MathBoard's local board controls.
-                Cloud shared snapshots expire 90 days after creation, with Worker-enforced
-                access expiration and asynchronous R2 lifecycle cleanup. Local imported
-                copies remain until removed from the recipient's device.
+                Ordinary cloud shared snapshots and Remote MCP snapshots expire 90 days
+                after publication. Remote working boards expire 90 days after creation;
+                editing them does not extend their logical expiry. The server rejects
+                expired working boards and ordinary share links. Physical R2 deletion
+                follows separate object-age lifecycle rules and may occur later than
+                logical expiry, particularly for overwritten working boards. Preview
+                environments may delete objects sooner and are intended for disposable
+                test data. Manually maintained permanent public example shares, if any,
+                are outside the ordinary expiration policy.
+            </p>
+            <p>
+                There is currently no self-service operation to erase an entire remote
+                working board or revoke a published snapshot ahead of expiry. Removing an
+                object from a board is not the same as erasing the board, its previously
+                published snapshots or host-side records. You may request erasure of
+                personal data as described in section 10. Local imported copies and any
+                host-side or recipient-held copies have their own retention and are not
+                deleted by the expiration of the remote document.
             </p>
             <p>
                 Analytics reporting data is retained according to the configured Simple Analytics
@@ -245,31 +367,45 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             <h2>7. Providers and External Services</h2>
             <p>
                 MathBoard uses Cloudflare to deliver the public site, and its Workers and
-                R2 services for user-requested encrypted board sharing. MathBoard uses Simple Analytics
+                R2 services for user-requested encrypted board sharing and Remote MCP
+                processing and storage. MathBoard uses Simple Analytics
                 for the limited measurement described in sections 2.2 and 2.3.
                 These providers have their own published privacy practices and may use
                 subprocessors. Simple Analytics states that its standard analytics
                 infrastructure is based in the EU; Cloudflare's operations and relevant
-                international-transfer safeguards are described in its privacy notice.
+                international-transfer safeguards are described in its privacy notice and
+                <a href="https://www.cloudflare.com/cloudflare-customer-dpa/">Customer Data Processing Addendum</a>.
+                Cloud processing may take place outside the EEA; MathBoard does not
+                promise EU-only processing. Where required, transfers must rely on an
+                applicable adequacy decision or appropriate safeguards, such as standard
+                contractual clauses. Contact the controller for information about the
+                safeguards applicable to your data.
                 No optional transfer-dependent Simple Analytics dashboard feature is
                 required for MathBoard's basic analytics.
             </p>
             <p>
                 MathBoard may link to external sites (including donation platforms and
                 GitHub). Visiting those sites is a separate interaction governed by their
-                privacy notices.
+                privacy notices. Connected AI assistants are separate services with their
+                own terms and privacy practices, as explained in section 2.7.
             </p>
         </section>
 
         <section>
             <h2>8. Children's Privacy</h2>
             <p>
-                MathBoard is an educational tool that can be used by children. It does
-                not require an account or ask children to provide identifying information
-                to draw or edit a board. Website traffic and approved aggregate product
-                events may still be measured as described above; they are not designed
-                to identify individual children. Any direct email correspondence is
-                handled as described in section 2.4.
+                The standalone MathBoard editor is an educational tool that can be used
+                by children. It does not require an account or ask children to provide
+                identifying information to draw or edit a board. Website traffic and
+                approved aggregate product events may still be measured as described
+                above; they are not designed to identify individual children.
+                Remote MCP is a separate optional integration and does not change
+                the age, permission or supervision requirements of the connected AI
+                service or applicable law. Educators and guardians should use the
+                standalone editor for identifiable student information and must not
+                submit such information to a remote integration without an appropriate
+                legal basis and required permissions. Direct correspondence is handled
+                as described in section 2.5.
             </p>
         </section>
 
@@ -292,7 +428,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 non-identifying analytics may not allow individual records to be located.
             </p>
             <p>
-                To exercise your rights, contact the project using section 12.
+                To exercise your rights, contact the project using section 12. For remote
+                board or share requests, provide the environment and non-secret identifier
+                if available, but not the encryption key or complete share link. An identifier
+                alone does not establish entitlement to access or erase a document. We may
+                need additional proportionate verification through an appropriate secure
+                process; do not send a capability or board content by email. Without an
+                account or the necessary identifying information, it may not be possible
+                to locate or verify a particular encrypted record. This does not limit
+                rights that apply under data protection law.
+            </p>
+            <p>
                 You may also lodge a complaint with your local supervisory authority,
                 including the
                 <a href="https://www.garanteprivacy.it/" target="_blank" rel="noopener">Italian Data Protection Authority (Garante)</a>.
@@ -305,8 +451,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             <h2>11. California Privacy Rights</h2>
             <p>
                 For California residents, under the CCPA: We do not sell your personal information. 
-                Board content and preferences remain on your device. Product analytics on the production website
-                and in installed desktop builds is limited as described in sections 2.2 and 2.3.
+                Standalone board content and preferences remain on your device by default;
+                optional cloud sharing and Remote MCP processing are described in sections
+                2.4 and 2.7. Product analytics is limited as described in sections 2.2 and 2.3.
             </p>
         </section>
 
@@ -331,6 +478,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             <a href="/docs/keyboard-shortcuts/">Keyboard shortcuts</a>
             <a href="/docs/latex/">LaTeX examples</a>
             <a href="/privacy-policy.html">Privacy Policy</a>
+            <a href="/terms-of-service.html">Terms of Service</a>
             <a href="https://github.com/giacomobartoloni/mathboard">GitHub</a>
         </nav>
         <p class="footer-note">MathBoard is free and open source under the GNU AGPL v3.</p>

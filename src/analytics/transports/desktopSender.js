@@ -22,7 +22,7 @@ const MAX_QUEUED = 100
 
 function browserDoNotTrack() {
   const signals = [globalThis.navigator?.doNotTrack, globalThis.window?.doNotTrack]
-  return signals.includes('1') || signals.includes('yes')
+  return signals.includes('1') || signals.includes('yes') || globalThis.navigator?.globalPrivacyControl === true
 }
 
 /** Drop-on-failure, volatile delivery that never waits for analytics in the editor. */

@@ -67,19 +67,23 @@ export function useBoardLinkBootstrap({
   }
 
   const bootstrapSharedBoardFromUrl = async () => {
+    let imported = false
+    let source = null
     try {
       const share = readBoardShareFromLocation()
       if (!share) return false
       const ready = await waitForBoardReady()
       if (!ready || !drawBoardRef.value) throw new Error('Board is not ready.')
-      const document = await downloadBoardShare(share, { desktop: desktopRuntime })
+      const downloaded = await downloadBoardShare(share, { desktop: desktopRuntime, includeSource: true })
+      const { document } = downloaded
+      source = downloaded.source
       try { await drawBoardRef.value.bootstrapSharedBoard(document) }
       catch {
         const failure = new Error('Could not create a local board from this link.')
         failure.stage = 'import'
         throw failure
       }
-      trackEvent(ANALYTICS_EVENTS.BOARD_SHARE_OPENED)
+      imported = true
       selectedTool.value = 'select'
       return true
     } catch (error) {
@@ -90,6 +94,10 @@ export function useBoardLinkBootstrap({
       // Remove the decryption key before initializing third-party analytics.
       try { clearBoardShareFromLocation() }
       finally { initializeAnalytics() }
+      if (imported) {
+        if (source === 'mcp') trackEvent(ANALYTICS_EVENTS.BOARD_SHARE_OPENED, { share_source: 'mcp' })
+        else trackEvent(ANALYTICS_EVENTS.BOARD_SHARE_OPENED)
+      }
     }
   }
 

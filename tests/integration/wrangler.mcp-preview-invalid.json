@@ -1,0 +1,27 @@
+{
+  "name": "mathboard-mcp-preview-invalid-test",
+  "main": "./mcpPilotWorker.js",
+  "compatibility_date": "2026-02-13",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "MCP_ENABLED": "true",
+    "MCP_PREVIEW_MODE": "true",
+    "MCP_PREVIEW_ORIGIN": "https://synthetic.invalid/mcp",
+    "MCP_PILOT_TOKEN": "synthetic-invalid-token"
+  },
+  "assets": {
+    "directory": "../../dist-mcp",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "observability": {
+    "enabled": false
+  },
+  "send_metrics": false
+}

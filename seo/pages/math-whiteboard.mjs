@@ -24,7 +24,7 @@ import {
 import { MATH_WHITEBOARD_ALTERNATES } from './localized-math-whiteboards.mjs'
 
 export default {
-  lastmod: '2026-11-04',
+  lastmod: '2026-12-02',
   path: '/math-whiteboard/',
   alternates: MATH_WHITEBOARD_ALTERNATES,
   title: 'MathBoard — Free Online Whiteboard for Math',
@@ -81,6 +81,7 @@ export default {
       <h2>Related</h2>
       <ul>
         <li><a href="/download/">Desktop beta downloads</a> — macOS, Windows and Linux</li>
+        <li><a href="/interactive-whiteboard/">Interactive whiteboard for maths teaching</a> — classroom display setup and a teaching activity</li>
         <li><a href="/latex-whiteboard/">LaTeX whiteboard</a> — formula workflow and examples</li>
         <li><a href="/examples/graph-linear-function/">Graph a linear function</a> — a worked example with slope, intercept and a manual drawing walkthrough</li>
         <li><a href="/docs/keyboard-shortcuts/">Keyboard shortcuts</a></li>
