@@ -107,7 +107,7 @@ export default {
 <style scoped>
 .zoom-panel {
   position: absolute;
-  z-index: 10;
+  z-index: 1;
   left: 12px;
   bottom: 12px;
   background: var(--surface-primary);

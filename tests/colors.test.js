@@ -9,6 +9,19 @@ import {
   paletteColorFromObject,
   paletteColorFromSelection,
 } from '../src/config/colors.js'
+import {
+  PALETTE_STORAGE_KEY,
+  MAX_CUSTOM_COLORS,
+  addCustomPaletteColor,
+  deleteCustomPaletteColor,
+  defaultFixedColors,
+  normalizeStoredPalette,
+  readStoredPalette,
+  resetAllPaletteColors,
+  resetPaletteColor,
+  updatePaletteColor,
+  writeStoredPalette,
+} from '../src/config/penPalette.js'
 
 const EXPECTED = [
   ['main', 'Main', null],
@@ -33,6 +46,16 @@ test('normalizeHexColor accepts only six-digit hex', () => {
   assert.equal(normalizeHexColor('#fff'), null)
   assert.equal(normalizeHexColor('#ffffffff'), null)
   assert.equal(normalizeHexColor('red'), null)
+})
+
+test('custom hex colors normalize and apply as fixed board ink', () => {
+  const path = { type: 'path', stroke: '#000000', mathboardInkMode: 'auto' }
+  const customColor = normalizeHexColor('#1A2B3C')
+
+  assert.equal(customColor, '#1a2b3c')
+  assert.equal(applyExplicitInk(path, customColor), true)
+  assert.equal(path.stroke, '#1a2b3c')
+  assert.equal(paletteColorFromObject(path), '#1a2b3c')
 })
 
 test('applyExplicitInk accepts Fabric class types and isType', () => {
@@ -248,4 +271,142 @@ test('applyExplicitInk updates solid circle fill with stroke', () => {
   assert.equal(applyExplicitInk(dot, '#1976d2'), true)
   assert.equal(dot.stroke, '#1976d2')
   assert.equal(dot.fill, '#1976d2')
+})
+
+test('default palette contains a theme main swatch and four editable built-in colors', () => {
+  assert.deepEqual(COLOR_PRESETS.map((preset) => preset.id), ['main', 'red', 'yellow', 'blue', 'green'])
+  assert.deepEqual(
+    defaultFixedColors().map((entry) => entry.id),
+    ['red', 'yellow', 'blue', 'green'],
+  )
+  assert.equal(COLOR_PRESETS[0].value, null)
+})
+
+test('custom colors can be added, normalized, and limited to four', () => {
+  let palette = normalizeStoredPalette(null)
+
+  palette = addCustomPaletteColor(palette, '  #A1B2C3  ', 'custom-one')
+  palette = addCustomPaletteColor(palette, 'rgb(10, 20, 30)', 'custom-two')
+  assert.deepEqual(palette.customColors, [
+    { id: 'custom-one', value: '#a1b2c3' },
+    { id: 'custom-two', value: '#0a141e' },
+  ])
+
+  palette = addCustomPaletteColor(palette, '#111111', 'custom-three')
+  palette = addCustomPaletteColor(palette, '#222222', 'custom-four')
+  palette = addCustomPaletteColor(palette, '#333333', 'custom-five')
+  assert.equal(palette.customColors.length, MAX_CUSTOM_COLORS)
+  assert.equal(palette.customColors.at(-1).id, 'custom-four')
+})
+
+test('custom colors are rejected unless valid and can be deleted', () => {
+  let palette = addCustomPaletteColor(normalizeStoredPalette(null), '#123456', 'custom-one')
+  palette = addCustomPaletteColor(palette, 'red', 'invalid')
+  assert.equal(palette.customColors.length, 1)
+
+  palette = deleteCustomPaletteColor(palette, 'custom-one')
+  assert.deepEqual(palette.customColors, [])
+  assert.deepEqual(deleteCustomPaletteColor(palette, 'missing'), palette)
+})
+
+test('custom colors can be edited', () => {
+  let palette = addCustomPaletteColor(normalizeStoredPalette(null), '#123456', 'custom-one')
+  palette = updatePaletteColor(palette, 'custom-one', '#ABCDEF')
+
+  assert.deepEqual(palette.customColors, [
+    { id: 'custom-one', value: '#abcdef' },
+  ])
+})
+
+test('all four editable default colors can be edited', () => {
+  let palette = normalizeStoredPalette(null)
+  const edits = [
+    ['red', '#010101'],
+    ['yellow', '#020202'],
+    ['blue', '#030303'],
+    ['green', '#040404'],
+  ]
+
+  for (const [id, value] of edits) {
+    palette = updatePaletteColor(palette, id, value)
+  }
+
+  assert.deepEqual(
+    Object.fromEntries(palette.fixedColors.map((entry) => [entry.id, entry.value])),
+    {
+      red: '#010101',
+      yellow: '#020202',
+      blue: '#030303',
+      green: '#040404',
+    },
+  )
+})
+
+test('resetting one built-in color restores only that default', () => {
+  let palette = normalizeStoredPalette({
+    fixedColors: [
+      { id: 'red', value: '#111111' },
+      { id: 'yellow', value: '#222222' },
+      { id: 'blue', value: '#333333' },
+      { id: 'green', value: '#444444' },
+    ],
+  })
+
+  palette = resetPaletteColor(palette, 'blue')
+  assert.deepEqual(
+    Object.fromEntries(palette.fixedColors.map((entry) => [entry.id, entry.value])),
+    {
+      red: '#111111',
+      yellow: '#222222',
+      blue: '#1976d2',
+      green: '#444444',
+    },
+  )
+})
+
+test('resetting all built-in colors preserves custom colors', () => {
+  let palette = normalizeStoredPalette({
+    fixedColors: [
+      { id: 'red', value: '#111111' },
+      { id: 'yellow', value: '#222222' },
+      { id: 'blue', value: '#333333' },
+      { id: 'green', value: '#444444' },
+    ],
+    customColors: [{ id: 'custom-one', value: '#abcdef' }],
+  })
+
+  palette = resetAllPaletteColors(palette)
+  assert.deepEqual(palette.fixedColors, defaultFixedColors())
+  assert.deepEqual(palette.customColors, [
+    { id: 'custom-one', value: '#abcdef' },
+  ])
+})
+
+test('palette persistence writes and reads custom and edited built-in colors', () => {
+  const previousWindow = globalThis.window
+  const values = new Map()
+  globalThis.window = {
+    localStorage: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, value),
+    },
+  }
+
+  try {
+    let palette = normalizeStoredPalette(null)
+    palette = updatePaletteColor(palette, 'red', '#112233')
+    palette = addCustomPaletteColor(palette, '#445566', 'custom-one')
+
+    writeStoredPalette(palette)
+    assert.equal(values.has(PALETTE_STORAGE_KEY), true)
+
+    const restored = readStoredPalette()
+    assert.equal(restored.fixedColors.find((entry) => entry.id === 'red').value, '#112233')
+    assert.deepEqual(restored.customColors, [
+      { id: 'custom-one', value: '#445566' },
+    ])
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
+  }
 })

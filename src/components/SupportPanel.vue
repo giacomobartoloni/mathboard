@@ -192,7 +192,7 @@ export default {
 <style scoped>
 .support-panel {
   position: absolute;
-  z-index: 10;
+  z-index: 1;
   right: 12px;
   bottom: 12px;
   

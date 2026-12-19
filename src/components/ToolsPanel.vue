@@ -21,77 +21,35 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
   <div class="left-chrome">
     <div class="tools-panel" role="toolbar" aria-label="Drawing tools">
       <button
+        v-for="tool in tools"
+        :key="tool.id"
         type="button"
         class="tool-button tool-button--shortcut"
-        :class="{ selected: selected === 'select' }"
-        :aria-pressed="selected === 'select'"
-        aria-label="Select"
-        title="Select (V)"
-        @click="select('select')"
+        :class="{ selected: selected === tool.id, 'tool-secondary': tool.secondary }"
+        :aria-pressed="selected === tool.id"
+        :aria-label="tool.label"
+        :title="tool.title"
+        @click="select(tool.id)"
       >
-        <font-awesome-icon :icon="['fas', 'mouse-pointer']" />
-        <span class="tool-shortcut-hint" aria-hidden="true">{{ getToolShortcutHint('select') }}</span>
-      </button>
-      <button
-        type="button"
-        class="tool-button tool-button--shortcut"
-        :class="{ selected: selected === 'pan' }"
-        :aria-pressed="selected === 'pan'"
-        aria-label="Pan"
-        title="Pan (H · hold Space)"
-        @click="select('pan')"
-      >
-        <font-awesome-icon :icon="['far', 'hand-paper']" />
-        <span class="tool-shortcut-hint" aria-hidden="true">{{ getToolShortcutHint('pan') }}</span>
-      </button>
-      <button
-        type="button"
-        class="tool-button tool-button--shortcut"
-        :class="{ selected: selected === 'pencil' }"
-        :aria-pressed="selected === 'pencil'"
-        aria-label="Pen"
-        title="Pen (P)"
-        @click="select('pencil')"
-      >
-        <font-awesome-icon :icon="['fas', 'pencil-alt']" />
-        <span class="tool-shortcut-hint" aria-hidden="true">{{ getToolShortcutHint('pencil') }}</span>
-      </button>
-      <button
-        type="button"
-        class="tool-button tool-button--shortcut tool-secondary"
-        :class="{ selected: selected === 'font' }"
-        :aria-pressed="selected === 'font'"
-        aria-label="Text"
-        title="Text (T)"
-        @click="select('font')"
-      >
-        <font-awesome-icon :icon="['fas', 'font']" />
-        <span class="tool-shortcut-hint" aria-hidden="true">{{ getToolShortcutHint('font') }}</span>
-      </button>
-      <button
-        type="button"
-        class="tool-button tool-button--shortcut tool-secondary"
-        :class="{ selected: selected === 'formula' }"
-        :aria-pressed="selected === 'formula'"
-        aria-label="Formula"
-        title="Formula (F)"
-        @click="select('formula')"
-      >
-        <font-awesome-icon :icon="['fas', 'square-root-alt']" />
-        <span class="tool-shortcut-hint" aria-hidden="true">{{ getToolShortcutHint('formula') }}</span>
+        <svg
+          v-if="tool.svgPath"
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          aria-hidden="true"
+        ><path :d="tool.svgPath" /></svg>
+        <font-awesome-icon v-else :icon="tool.icon" />
+        <span class="tool-shortcut-hint" aria-hidden="true">{{ getToolShortcutHint(tool.id) }}</span>
       </button>
 
-      <button type="button" class="tool-button tool-button--shortcut tool-secondary"
-        :class="{ selected: selected === 'graph' }" :aria-pressed="selected === 'graph'"
-        aria-label="Graph" title="Graph (G)" @click="select('graph')">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 3v18h18M5 8c3 0 3 9 7 9s4-12 9-12" /></svg>
-        <span class="tool-shortcut-hint" aria-hidden="true">{{ getToolShortcutHint('graph') }}</span>
-      </button>
       <div
         class="tool-menu tool-secondary"
-        @mouseenter="showShapesSubmenu = true"
-        @mouseleave="showShapesSubmenu = false"
-        @focusout="onShapesFocusOut"
+        @mouseenter="openMenu = 'shapes'"
+        @mouseleave="closeMenu('shapes')"
+        @focusout="onMenuFocusOut($event, 'shapes')"
       >
         <button
           type="button"
@@ -100,7 +58,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
           :aria-pressed="selected === 'shapes'"
           aria-label="Shapes"
           aria-controls="shape-options"
-          :aria-expanded="showShapesSubmenu && selected === 'shapes'"
+          :aria-expanded="shapesMenuVisible"
           title="Shapes (S)"
           @click="openShapesMenu"
         >
@@ -110,7 +68,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
         <transition name="fade">
           <div
-            v-if="showShapesSubmenu && selected === 'shapes'"
+            v-if="shapesMenuVisible"
             id="shape-options"
             class="shapes-submenu"
             role="group"
@@ -118,48 +76,18 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
             @click.stop
           >
             <button
+              v-for="shape in shapes"
+              :key="shape.id"
               type="button"
               class="submenu-button"
-              :class="{ 'selected-shape': selectedShape === 'rectangle' }"
-              :aria-pressed="selectedShape === 'rectangle'"
-              aria-label="Rectangle"
-              title="Rectangle (R)"
-              @click="selectShape('rectangle')"
+              :class="{ 'selected-shape': selectedShape === shape.id, 'line-icon': shape.lineIcon }"
+              :aria-pressed="selectedShape === shape.id"
+              :aria-label="shape.label"
+              :title="shape.title"
+              @click="selectShape(shape.id)"
             >
-              <font-awesome-icon :icon="['far', 'square']" />
-            </button>
-            <button
-              type="button"
-              class="submenu-button"
-              :class="{ 'selected-shape': selectedShape === 'circle' }"
-              :aria-pressed="selectedShape === 'circle'"
-              aria-label="Circle"
-              title="Circle (C)"
-              @click="selectShape('circle')"
-            >
-              <font-awesome-icon :icon="['far', 'circle']" />
-            </button>
-            <button
-              type="button"
-              class="submenu-button line-icon"
-              :class="{ 'selected-shape': selectedShape === 'arrow' }"
-              :aria-pressed="selectedShape === 'arrow'"
-              aria-label="Line"
-              title="Line (L)"
-              @click="selectShape('arrow')"
-            >
-              |
-            </button>
-            <button
-              type="button"
-              class="submenu-button line-icon"
-              :class="{ 'selected-shape': selectedShape === 'vector-arrow' }"
-              :aria-pressed="selectedShape === 'vector-arrow'"
-              aria-label="Arrow"
-              title="Arrow"
-              @click="selectShape('vector-arrow')"
-            >
-              <font-awesome-icon :icon="['fas', 'arrow-right']" />
+              <font-awesome-icon v-if="shape.icon" :icon="shape.icon" />
+              <template v-else>{{ shape.glyph }}</template>
             </button>
           </div>
         </transition>
@@ -167,24 +95,24 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
       <div
         class="tool-menu tool-secondary"
-        @mouseenter="showKitsSubmenu = true"
-        @mouseleave="showKitsSubmenu = false"
-        @focusout="onStampsFocusOut"
+        @mouseenter="openMenu = 'stamps'"
+        @mouseleave="closeMenu('stamps')"
+        @focusout="onMenuFocusOut($event, 'stamps')"
       >
         <button
           type="button"
           class="tool-button"
           aria-label="Stamps"
           aria-controls="stamp-options"
-          :aria-expanded="showKitsSubmenu"
+          :aria-expanded="stampsMenuVisible"
           title="Stamps"
-          @click="openStampsMenu"
+          @click="openMenu = 'stamps'"
         >
           <font-awesome-icon :icon="['fas', 'wand-magic-sparkles']" />
         </button>
         <transition name="fade">
           <div
-            v-if="showKitsSubmenu"
+            v-if="stampsMenuVisible"
             id="stamp-options"
             class="shapes-submenu kits-submenu"
             role="group"
@@ -200,216 +128,205 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
               :title="kit.label"
               @click="insertKit(kit.id)"
             >
-              <font-awesome-icon
-                :icon="kit.id === 'unitCircle' ? ['fas', 'circle-notch'] : ['fas', 'border-all']"
-              />
+              <font-awesome-icon :icon="kitIcon(kit)" />
             </button>
           </div>
         </transition>
       </div>
     </div>
 
-    <div
-      class="color-panel"
-      @mouseenter="showColorPopover = true"
-      @mouseleave="showColorPopover = false"
-      title="Pen color"
-    >
-      <span
-        class="color-indicator"
-        :class="{ white: isLightDisplayColor }"
-        :style="{ background: displayColor }"
-        role="img"
-        aria-label="Pen color"
-      ></span>
-
-      <transition name="fade">
-        <div
-          v-if="showColorPopover"
-          class="color-popover"
-          role="group"
-          aria-label="Pen colors"
-          @click.stop
-        >
-          <button
-            v-for="preset in colorPresets"
-            :key="preset.id"
-            type="button"
-            class="swatch"
-              :class="{
-                selected: isPresetSelected(preset),
-                white: (preset.id === 'main' && mainInkIsLight) || preset.id === 'yellow',
-              }"
-            :style="{ background: swatchColor(preset) }"
-            :aria-label="preset.label"
-            :title="`${preset.label} (${presetShortcut(preset)})`"
-            :aria-pressed="isPresetSelected(preset)"
-            @click="chooseColor(preset.value)"
-          ></button>
-        </div>
-      </transition>
-    </div>
-    
+    <PenColorPicker
+      ref="penColor"
+      class="tool-secondary"
+      :selected-color="selectedColor"
+      :display-color="displayColor"
+      :main-color="mainColor"
+      :main-ink-is-light="mainInkIsLight"
+      @color-selected="$emit('color-selected', $event)"
+    />
   </div>
 </template>
 
 <script>
+import PenColorPicker from './PenColorPicker.vue'
 import { getToolShortcutHint } from '../config/shortcuts.js'
-import { COLOR_PRESETS } from '../config/colors.js'
 import { listKits } from '../stamps/registry.js'
 
+// Frozen so Vue does not wrap these constants in reactive proxies.
+const TOOLS = Object.freeze([
+  { id: 'select', label: 'Select', title: 'Select (V)', icon: ['fas', 'mouse-pointer'] },
+  { id: 'pan', label: 'Pan', title: 'Pan (H · hold Space)', icon: ['far', 'hand-paper'] },
+  { id: 'pencil', label: 'Pen', title: 'Pen (P)', icon: ['fas', 'pencil-alt'] },
+  { id: 'font', label: 'Text', title: 'Text (T)', icon: ['fas', 'font'], secondary: true },
+  { id: 'formula', label: 'Formula', title: 'Formula (F)', icon: ['fas', 'square-root-alt'], secondary: true },
+  {
+    id: 'graph',
+    label: 'Graph',
+    title: 'Graph (G)',
+    svgPath: 'M3 3v18h18M5 8c3 0 3 9 7 9s4-12 9-12',
+    secondary: true,
+  },
+])
+
+const SHAPES = Object.freeze([
+  { id: 'rectangle', label: 'Rectangle', title: 'Rectangle (R)', icon: ['far', 'square'] },
+  { id: 'circle', label: 'Circle', title: 'Circle (C)', icon: ['far', 'circle'] },
+  { id: 'arrow', label: 'Line', title: 'Line (L)', glyph: '|', lineIcon: true },
+  { id: 'vector-arrow', label: 'Arrow', title: 'Arrow', icon: ['fas', 'arrow-right'], lineIcon: true },
+])
+
+const KIT_ICONS = { unitCircle: ['fas', 'circle-notch'] }
+const DEFAULT_KIT_ICON = ['fas', 'border-all']
+
 export default {
-  name: "ToolsPanel",
+  name: 'ToolsPanel',
+
+  components: { PenColorPicker },
+
   props: {
     selectedTool: {
       type: String,
-      default: 'select'
+      default: 'select',
     },
     selectedShape: {
       type: String,
-      default: 'rectangle'
+      default: 'rectangle',
     },
     selectedColor: {
       type: String,
-      default: null
+      default: null,
     },
     displayColor: {
       type: String,
-      default: '#000000'
+      default: '#000000',
     },
     mainColor: {
       type: String,
-      default: '#000000'
+      default: '#000000',
     },
     mainInkIsLight: {
       type: Boolean,
-      default: false
-    }
+      default: false,
+    },
   },
+
   emits: [
     'tool-selected',
     'shape-selected',
     'color-selected',
     'insert-kit',
   ],
+
   data() {
     return {
-      selected: "select",
-      showShapesSubmenu: false,
-      showKitsSubmenu: false,
-      showColorPopover: false,
-      colorPresets: COLOR_PRESETS,
+      selected: this.selectedTool,
+      /** The flyout currently open: 'shapes', 'stamps' or null. */
+      openMenu: null,
+      tools: TOOLS,
+      shapes: SHAPES,
       stampKits: listKits(),
-      pencil: {
-        width: 10,
-        color: "(187, 187, 187)",
-      },
-      pan: {
-      },
-      text: {
-      },
-    };
+    }
   },
-  mounted() {
-    this.onViewportResize = () => this.syncToolLayout();
-    window.addEventListener('resize', this.onViewportResize);
-    window.visualViewport?.addEventListener('resize', this.onViewportResize);
-    this.layoutObserver = new ResizeObserver(this.onViewportResize);
-    this.layoutObserver.observe(this.$el);
-    this.$nextTick(() => {
-      const viewControls = document.querySelector('.zoom-panel');
-      if (viewControls) this.layoutObserver?.observe(viewControls);
-      this.syncToolLayout();
-    });
-    document.fonts?.ready.then(() => {
-      if (this.$el?.isConnected) this.syncToolLayout();
-    });
-  },
-  beforeUnmount() {
-    window.removeEventListener('resize', this.onViewportResize);
-    window.visualViewport?.removeEventListener('resize', this.onViewportResize);
-    this.layoutObserver?.disconnect();
-  },
-  computed: {
-    isLightDisplayColor() {
-      return this.selectedColor === null && this.mainInkIsLight;
-    },
-  },
-  methods: {
-    getToolShortcutHint,
-    syncToolLayout() {
-      const rail = this.$el;
-      if (!rail?.isConnected) return;
 
-      // Measure the full vertical rail before applying the fallback.
-      rail.classList.remove('tools-compact', 'tools-dense');
-      const viewControls = document.querySelector('.zoom-panel');
-      const availableBottom = viewControls?.getBoundingClientRect().top ?? window.innerHeight - 12;
-      let fullBottom = rail.getBoundingClientRect().bottom;
-      if (fullBottom > availableBottom - 8 && window.matchMedia('(pointer: fine)').matches) {
-        rail.classList.add('tools-dense');
-        fullBottom = rail.getBoundingClientRect().bottom;
-      }
-      const compact = fullBottom > availableBottom - 8;
-      rail.classList.toggle('tools-compact', compact);
-      if (compact) {
-        this.showShapesSubmenu = false;
-        this.showKitsSubmenu = false;
-        this.showColorPopover = false;
-      }
+  computed: {
+    shapesMenuVisible() {
+      return this.openMenu === 'shapes' && this.selected === 'shapes'
     },
-    select: function (element) {
-      this.selected = element;
-      this.$emit('tool-selected', element);
-      if (element === 'shapes') {
-        this.$emit('shape-selected', this.selectedShape);
-      }
-    },
-    openShapesMenu() {
-      this.select('shapes');
-      this.showShapesSubmenu = true;
-    },
-    openStampsMenu() {
-      this.showKitsSubmenu = true;
-    },
-    onShapesFocusOut(event) {
-      if (!event.currentTarget.contains(event.relatedTarget)) {
-        this.showShapesSubmenu = false;
-      }
-    },
-    onStampsFocusOut(event) {
-      if (!event.currentTarget.contains(event.relatedTarget)) {
-        this.showKitsSubmenu = false;
-      }
-    },
-    selectShape: function (shape) {
-      this.$emit('shape-selected', shape);
-    },
-    insertKit(kitId) {
-      this.$emit('insert-kit', kitId);
-      this.showKitsSubmenu = false;
-    },
-    swatchColor(preset) {
-      return preset.value ?? this.mainColor;
-    },
-    isPresetSelected(preset) {
-      if (preset.value === null) return this.selectedColor === null;
-      return this.selectedColor === preset.value;
-    },
-    chooseColor(value) {
-      this.$emit('color-selected', value);
-    },
-    presetShortcut(preset) {
-      const index = this.colorPresets.findIndex((entry) => entry.id === preset.id);
-      return index >= 0 ? String(index + 1) : '';
+    stampsMenuVisible() {
+      return this.openMenu === 'stamps'
     },
   },
+
   watch: {
     selectedTool(newTool) {
-      this.selected = newTool;
-    }
-  }
-};
+      this.selected = newTool
+    },
+  },
+
+  mounted() {
+    window.addEventListener('resize', this.syncToolLayout)
+    window.visualViewport?.addEventListener('resize', this.syncToolLayout)
+
+    // The rail also has to react to the zoom controls it must not overlap.
+    this.layoutObserver = new ResizeObserver(this.syncToolLayout)
+    this.layoutObserver.observe(this.$el)
+    this.$nextTick(() => {
+      const viewControls = document.querySelector('.zoom-panel')
+      if (viewControls) this.layoutObserver.observe(viewControls)
+      this.syncToolLayout()
+    })
+    document.fonts?.ready.then(() => {
+      if (this.$el?.isConnected) this.syncToolLayout()
+    })
+  },
+
+  beforeUnmount() {
+    window.removeEventListener('resize', this.syncToolLayout)
+    window.visualViewport?.removeEventListener('resize', this.syncToolLayout)
+    this.layoutObserver?.disconnect()
+  },
+
+  methods: {
+    getToolShortcutHint,
+
+    /**
+     * Fit the rail above the zoom controls: first try a denser desktop layout,
+     * then fall back to Select / Pan / Pen only.
+     */
+    syncToolLayout() {
+      const rail = this.$el
+      if (!rail?.isConnected) return
+
+      rail.classList.remove('tools-compact', 'tools-dense')
+      const viewControlsTop = document.querySelector('.zoom-panel')?.getBoundingClientRect().top
+      const limit = (viewControlsTop ?? window.innerHeight - 12) - 8
+      const overflows = () => rail.getBoundingClientRect().bottom > limit
+
+      if (overflows() && window.matchMedia('(pointer: fine)').matches) {
+        rail.classList.add('tools-dense')
+      }
+      const compact = overflows()
+      rail.classList.toggle('tools-compact', compact)
+      if (compact) {
+        this.openMenu = null
+        this.$refs.penColor?.reset()
+      }
+    },
+
+    select(tool) {
+      this.selected = tool
+      this.$refs.penColor?.reset()
+      this.$emit('tool-selected', tool)
+      if (tool === 'shapes') this.$emit('shape-selected', this.selectedShape)
+    },
+
+    openShapesMenu() {
+      this.select('shapes')
+      this.openMenu = 'shapes'
+    },
+
+    selectShape(shape) {
+      this.$emit('shape-selected', shape)
+    },
+
+    insertKit(kitId) {
+      this.$emit('insert-kit', kitId)
+      this.openMenu = null
+    },
+
+    kitIcon(kit) {
+      return KIT_ICONS[kit.id] ?? DEFAULT_KIT_ICON
+    },
+
+    closeMenu(menu) {
+      if (this.openMenu === menu) this.openMenu = null
+    },
+
+    onMenuFocusOut(event, menu) {
+      if (!event.currentTarget.contains(event.relatedTarget)) this.closeMenu(menu)
+    },
+  },
+}
 </script>
 
 <!-- Add "scoped" attribute to limit CSS to this component only -->
@@ -434,7 +351,6 @@ export default {
   color: var(--text-primary);
   border-radius: 8px;
   padding: 8px 6px;
-  border: none;
   box-shadow: var(--panel-shadow);
   display: flex;
   flex-direction: column;
@@ -540,7 +456,6 @@ export default {
   top: -2px;
   margin-left: 10px;
   background: var(--surface-primary);
-  border: none;
   border-radius: 8px;
   display: flex;
   flex-direction: row;
@@ -585,71 +500,8 @@ export default {
   opacity: 0;
 }
 
-.color-panel {
-  position: relative;
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  background: var(--surface-primary);
-  box-shadow: var(--panel-shadow);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.color-indicator {
-  display: block;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  border: none;
-}
-
-.color-indicator.white,
-.swatch.white {
-  border: 1px solid var(--border-color);
-  box-sizing: border-box;
-}
-
-.color-popover {
-  position: absolute;
-  left: 100%;
-  top: -2px;
-  transform: none;
-  margin-left: 10px;
-  background: var(--surface-primary);
-  border: none;
-  border-radius: 8px;
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 0;
-  padding: 6px 4px;
-  white-space: nowrap;
-  box-shadow: var(--panel-shadow);
-}
-
-.swatch {
-  width: 22px;
-  height: 22px;
-  margin: 6px 4px;
-  border-radius: 50%;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.swatch.selected {
-  outline: 2px solid var(--text-primary);
-  outline-offset: 2px;
-}
-
 /* Constrained layout: keep the rail vertical with Select, Pan and Pen. */
-.left-chrome.tools-compact .tool-secondary,
-.left-chrome.tools-compact .color-panel {
+.left-chrome.tools-compact .tool-secondary {
   display: none;
 }
 

@@ -233,11 +233,15 @@ export const SHORTCUT_HELP = [
   {
     group: 'Colors',
     items: [
-      { id: 'colorMain', label: 'Main ink', keys: '1' },
-      { id: 'colorRed', label: 'Red', keys: '2' },
-      { id: 'colorYellow', label: 'Yellow', keys: '3' },
-      { id: 'colorBlue', label: 'Blue', keys: '4' },
-      { id: 'colorGreen', label: 'Green', keys: '5' },
+      { id: 'colorMain', label: 'Main ink (un-editable)', keys: '1' },
+      { id: 'colorRed', label: 'Red (default)', keys: '2' },
+      { id: 'colorYellow', label: 'Yellow (default)', keys: '3' },
+      { id: 'colorBlue', label: 'Blue (default)', keys: '4' },
+      { id: 'colorGreen', label: 'Green (default)', keys: '5' },
+      { id: 'colorGreen', label: 'Custom Color 1', keys: '6' },
+      { id: 'colorGreen', label: 'Custom Color 2', keys: '7' },
+      { id: 'colorGreen', label: 'Custom Color 3', keys: '8' },
+      { id: 'colorGreen', label: 'Custom Color 4', keys: '9' },
     ],
   },
   {

@@ -42,6 +42,7 @@ MathBoard is an innovative digital whiteboard application specifically designed 
 - **Freehand Drawing**: Intuitive drawing tools for sketching mathematical diagrams and graphs
 - **LaTeX Formula Support**: Full LaTeX integration for professional mathematical notation
 - **Interactive Canvas**: Zoom, pan, and organize your mathematical content
+- **Custom Color Palette**: Edit the four built-in colors, add or delete up to four custom colors, and restore individual or all default colors
 - **User-Friendly Interface**: Clean, modern design optimized for mathematical work
 
 ## Who Is It For?
