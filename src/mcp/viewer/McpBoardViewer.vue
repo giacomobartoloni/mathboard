@@ -79,6 +79,7 @@ import { BOARD_THEMES, cycleBoardTheme, normalizeBoardTheme, uiThemeForBoardThem
 import ZoomPanel from '../../components/ZoomPanel.vue'
 import { buildFormulaFromSemanticSpec } from '../../formulas/buildFormulaFromSemanticSpec.js'
 import { createRenderTimings, markViewerEvent } from './renderTimings.js'
+import { measureLayout } from './layoutContext.js'
 
 const HOST_FALLBACK_DELAY_MS = 2000
 const HOST_RESULT_TIMEOUT_MS = 20000
@@ -202,6 +203,7 @@ export default {
     async dispose() {
       if (this.destroyed) return
       this.destroyed = true
+      this.host.layout?.dispose()
       this.host.analytics?.dispose()
       this.invalidateRender()
       this.fullscreenGeneration += 1
@@ -371,6 +373,7 @@ export default {
       }
       const changedBoard = this.boardRef && (this.boardRef.id !== ref.id || this.boardRef.key !== ref.key)
       if (changedBoard) {
+        this.host.layout?.clear()
         this.capabilityGeneration += 1
         this.publishing = false
         this.displayedBoardId = ''
@@ -541,6 +544,7 @@ export default {
         this.disposeObjects(previousState.objects)
         this.loading = false
         this.setStatus(prepared.objects.length ? '' : 'This board has no objects yet.')
+        this.reportLayout(generation, boardId, version)
         commitDone()
         this.recordAnalytics(E.MCP_VIEWER_OPENED)
         if (phase === 'refresh') this.recordAnalytics(E.MCP_VIEWER_REFRESHED, { outcome: 'success' })
@@ -563,7 +567,10 @@ export default {
           } catch {
             rollbackFailed = true
           }
-          if (rollbackFailed) this.displayedFrameValid = false
+          if (rollbackFailed) {
+            this.displayedFrameValid = false
+            this.host.layout?.clear()
+          }
           this.disposeObjects(prepared.objects)
         } else if (prepared) {
           this.disposeObjects(prepared.objects)
@@ -589,6 +596,23 @@ export default {
     },
     disposeObjects(objects) {
       objects.forEach(object => disposeMaterializedObject(object))
+    },
+    reportLayout(generation, boardId, version) {
+      if (!this.host.layout) return
+      try {
+        const report = measureLayout(version, this.objects)
+        if (!report) {
+          this.host.layout.clear()
+          return
+        }
+        this.host.layout.publish(report, () => !this.destroyed && !this.loading
+          && this.displayedFrameValid && this.renderGeneration === generation
+          && this.displayedBoardId === boardId && this.boardRef?.id === boardId
+          && this.displayedVersion === version)
+      } catch {
+        // Layout context is optional and must never affect the displayed frame.
+        this.host.layout.clear()
+      }
     },
     async preflightRender(objects) {
       const stagingCanvas = new StaticCanvas(document.createElement('canvas'), {

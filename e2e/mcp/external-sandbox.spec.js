@@ -6,6 +6,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { readFile } from 'node:fs/promises'
 import { test, expect } from '@playwright/test'
+import { countCanvasInk } from './canvasInk.js'
+import { BOARD_THEMES } from '../../src/config/themes.js'
 import { createTestHarness } from 'wrangler'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { AppBridge } from '@modelcontextprotocol/ext-apps/app-bridge'
@@ -48,10 +50,16 @@ test('remote build expands a short inline iframe and renders a plot in an extern
           mathWindow: { xMin: -5, xMax: 5, yMin: -6, yMax: 8 },
           frame: { width: 360, height: 240 }, axes: true, grid: true,
           color: '#2563eb', left: 10, top: 70 },
+        { type: 'text', text: 'Equazioni di secondo grado', left: 10, top: 330, fontSize: 24, fill: '#111827' },
+        { type: 'text', text: 'Il discriminante', left: 90, top: 330, fontSize: 22, fill: '#111827' },
+        ...['Caso b = 0', 'Esempio risolto', 'Controllo per fattorizzazione', 'La parabola'].map((text, i) =>
+          ({ type: 'text', text, left: 400, top: 20 + i * 90 })),
+        ...['ax^2+bx+c=0', 'x^2=-c/a', '\\Delta=b^2-4ac', '\\Delta>0', '\\Delta=0',
+          '\\Delta<0', 'x=2'].map((latex, i) => ({ type: 'formula', latex, left: 600, top: i * 60 })),
       ],
     })
     const shown = await call('mathboard_show_board', { ref: created.ref })
-    const [formula, plot] = shown.structuredContent.document.objects
+    const [formula, plot, heading, label] = shown.structuredContent.document.objects
     expect(formula).toMatchObject({ type: 'formula', fill: '#c62828', mathboardInkMode: 'fixed' })
     expect(plot).toMatchObject({ type: 'plot', color: '#2563eb' })
     const { tools } = await client.listTools()
@@ -102,12 +110,21 @@ test('remote build expands a short inline iframe and renders a plot in an extern
       },
     }
     await page.exposeFunction('relayMcpMessage', message => { transport.onmessage?.(message) })
+    let layout
     bridge = new AppBridge(null, { name: 'Synthetic external host', version: '1.0.0' }, {
-      serverTools: {},
+      serverTools: {}, updateModelContext: { structuredContent: {} },
     }, { hostContext: {
       displayMode: 'inline', availableDisplayModes: ['inline'],
       theme: 'light', containerDimensions: { width: 800, maxHeight: 480 },
     } })
+    bridge.onupdatemodelcontext = async ({ structuredContent }) => {
+      layout = structuredContent
+      return {}
+    }
+    bridge.oncalltool = async params => {
+      expect(params.name).toBe('mathboard_get_document')
+      return call(params.name, params.arguments)
+    }
     bridge.onsizechange = async ({ height }) => {
       if (!Number.isFinite(height) || height <= 0) return
       await page.evaluate(value => {
@@ -210,6 +227,32 @@ test('remote build expands a short inline iframe and renders a plot in an extern
     }
     // Synthetic timing evidence only; no hard wall-clock budget on shared CI runners.
     console.info('External sandbox render timings (ms):', JSON.stringify(timings))
+    await test.step('Repair overlapping fixed labels using the measured frame and one atomic edit', async () => {
+      await expect.poll(() => layout?.version).toBe(shown.structuredContent.version)
+      expect(layout.type).toBe('mathboard_layout')
+      expect(layout.truncated).toBe(false)
+      expect(layout.objects.map(box => box.id)).toEqual(shown.structuredContent.document.objects.map(object => object.id))
+      expect(layout.objects.slice(0, 4).map(box => box.id)).toEqual([formula.id, plot.id, heading.id, label.id])
+      const box = object => layout.objects.find(item => item.id === object.id)
+      expect(box(heading).left + box(heading).width).toBeGreaterThan(box(label).left)
+      expect(box(heading).top).toBeCloseTo(box(label).top)
+      const below = Math.ceil(box(heading).top + box(heading).height) + 12
+      const updated = await call('mathboard_update_many', {
+        ref: created.ref, expectedVersion: layout.version,
+        updates: [
+          { objectId: heading.id, patch: { mathboardInkMode: 'auto' } },
+          { objectId: label.id, patch: { mathboardInkMode: 'auto', top: below, left: 10 } },
+        ],
+      })
+      await frame.getByRole('button', { name: /Theme: Light/ }).click()
+      await frame.getByRole('button', { name: /Theme: Dark/ }).click()
+      const chalkPixels = () => countCanvasInk(canvas, BOARD_THEMES.chalkboard.defaultInk)
+      const before = await chalkPixels()
+      await frame.getByRole('button', { name: 'Refresh' }).click()
+      await expect.poll(() => layout?.version).toBe(updated.structuredContent.version)
+      expect(box(label).top).toBeGreaterThan(box(heading).top + box(heading).height)
+      await expect.poll(chalkPixels).toBeGreaterThan(before + 50)
+    })
     await bridge.teardownResource({})
   } finally {
     await bridge?.close()
