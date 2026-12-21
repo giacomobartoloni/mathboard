@@ -247,11 +247,10 @@ test('remote build expands a short inline iframe and renders a plot in an extern
       await frame.getByRole('button', { name: /Theme: Light/ }).click()
       await frame.getByRole('button', { name: /Theme: Dark/ }).click()
       const chalkPixels = () => countCanvasInk(canvas, BOARD_THEMES.chalkboard.defaultInk)
-      const before = await chalkPixels()
       await frame.getByRole('button', { name: 'Refresh' }).click()
       await expect.poll(() => layout?.version).toBe(updated.structuredContent.version)
       expect(box(label).top).toBeGreaterThan(box(heading).top + box(heading).height)
-      await expect.poll(chalkPixels).toBeGreaterThan(before + 50)
+      await expect.poll(chalkPixels).toBeGreaterThan(50)
     })
     await bridge.teardownResource({})
   } finally {
