@@ -101,7 +101,7 @@ export function flattenInkTargets(objects) {
 /**
  * Pen palette presets. `main` is automatic board ink (null value): black on
  * the light board, a light ink on dark and chalkboard. The other presets are
- * fixed document colors.
+ * fixed document colors; their values can be customized locally by the UI.
  */
 export const COLOR_PRESETS = [
   { id: 'main', label: 'Main', value: null },
@@ -111,10 +111,21 @@ export const COLOR_PRESETS = [
   { id: 'green', label: 'Green', value: '#2e7d32' },
 ]
 
+/**
+ * Normalize palette input to lowercase #rrggbb. Supports six-digit hex and
+ * opaque rgb(r, g, b) strings so the palette editor accepts either format.
+ */
 export function normalizeHexColor(value) {
   if (typeof value !== 'string') return null
-  const match = /^#([0-9a-fA-F]{6})$/.exec(value.trim())
-  return match ? `#${match[1].toLowerCase()}` : null
+  const input = value.trim()
+  const hexMatch = /^#([0-9a-fA-F]{6})$/.exec(input)
+  if (hexMatch) return `#${hexMatch[1].toLowerCase()}`
+
+  const rgbMatch = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i.exec(input)
+  if (!rgbMatch) return null
+  const channels = rgbMatch.slice(1).map(Number)
+  if (channels.some((channel) => channel < 0 || channel > 255)) return null
+  return `#${channels.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`
 }
 
 /**

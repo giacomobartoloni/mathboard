@@ -32,7 +32,10 @@ if (args.includes('--help') || args.includes('-h')) {
 }
 
 function run(command, commandArgs) {
-  const result = spawnSync(command, commandArgs, { stdio: 'inherit' })
+  const result = spawnSync(command, commandArgs, {
+    stdio: 'inherit',
+    shell: process.platform === 'win32'
+  })
   if (result.error?.code === 'ENOENT') {
     console.error(command + ' not found. Install it with: brew install mcp-publisher')
     process.exit(1)

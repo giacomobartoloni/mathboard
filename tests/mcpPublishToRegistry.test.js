@@ -21,9 +21,9 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { delimiter, join } from 'node:path'
 
 const script = fileURLToPath(new URL('../tools/mcp-publish-to-registry.mjs', import.meta.url))
 
@@ -32,23 +32,44 @@ function fixture() {
   mkdirSync(join(root, 'tools'))
   mkdirSync(join(root, 'bin'))
   copyFileSync(script, join(root, 'tools/mcp-publish-to-registry.mjs'))
+
   writeFileSync(join(root, 'package.json'), '{"name":"mathboard","version":"1.16.0"}\n')
   writeFileSync(join(root, 'remote-mcp-server.json'), JSON.stringify({
     name: 'app.mathboard/mathboard',
     version: '1.16.0',
     remotes: [{ type: 'streamable-http', url: 'https://mcp.mathboard.app/mcp' }]
   }, null, 2) + '\n')
+
   const log = join(root, 'publisher.log')
-  const stub = join(root, 'bin/mcp-publisher')
-  writeFileSync(stub, '#!/bin/sh\nprintf "%s\\n" "$*" >> "' + log + '"\n')
-  chmodSync(stub, 0o755)
+
+  if (process.platform === 'win32') {
+    const runner = join(root, 'bin/publisher-stub.mjs')
+    const stub = join(root, 'bin/mcp-publisher.cmd')
+
+    writeFileSync(runner, `
+import { appendFileSync } from 'node:fs'
+appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(' ') + '\\n')
+`)
+
+    writeFileSync(stub, `@echo off\r\nnode "%~dp0publisher-stub.mjs" %*\r\n`)
+  } else {
+    const stub = join(root, 'bin/mcp-publisher')
+    writeFileSync(stub, '#!/bin/sh\nprintf "%s\\n" "$*" >> "' + log + '"\n')
+    chmodSync(stub, 0o755)
+  }
+
   return { root, log }
 }
 
 function run(root, ...args) {
+  const env = { ...process.env }
+  const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') ?? 'PATH'
+
+  env[pathKey] = join(root, 'bin') + delimiter + env[pathKey]
+
   return spawnSync(process.execPath, [join(root, 'tools/mcp-publish-to-registry.mjs'), ...args], {
     encoding: 'utf8',
-    env: { ...process.env, PATH: join(root, 'bin') + ':' + process.env.PATH }
+    env
   })
 }
 
