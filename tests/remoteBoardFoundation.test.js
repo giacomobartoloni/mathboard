@@ -131,30 +131,29 @@ test('document commands preserve identity, z-order, format and atomic batch sema
   assert.throws(() => executeDocumentCommand(source, command('measure')), { code: 'unsupported_board_method' })
 })
 
-test('FIXED text creation preserves explicit null fill while omitted paint keeps the black default', async () => {
+test('remote paint rejects invisible text and retains explicit unpainted rectangles', async () => {
   const source = createEmptyBoardDocument('Explicit no-paint')
   const spec = { type: 'text', text: 'No fill', fill: null, mathboardInkMode: 'fixed' }
-  const remote = executeDocumentCommand(source, create(spec))
   const nativeSpec = normalizeExplicitPaint(structuredClone(spec))
   const omitted = executeDocumentCommand(source, create({ type: 'text', text: 'Default fill' }))
-  const automaticNull = executeDocumentCommand(source, create({ type: 'text', text: 'Automatic ink', fill: null }))
+  assert.throws(() => executeDocumentCommand(source, create(spec)), { code: 'invalid_ink' })
+  assert.throws(() => executeDocumentCommand(source, create({ type: 'text', text: 'Automatic ink', fill: null })),
+    { code: 'invalid_ink' })
   const noPaintShape = executeDocumentCommand(source, create({
     type: 'rect', width: 80, height: 40, fill: null, stroke: null, mathboardInkMode: 'fixed',
   }))
   const { objects: materializedShapes } = await materializeBoardDocument(noPaintShape.document, { buildFormula: async () => null })
 
-  assert.equal(remote.result.fill, null)
   assert.equal(nativeSpec.fill, null, 'the local create normalization preserves explicit null')
   assert.equal(omitted.result.fill, '#000000')
-  assert.equal(automaticNull.result.fill, '#000000', 'AUTO text creation keeps the native default-ink contract')
   assert.equal(materializedShapes[0].fill, null)
   assert.equal(materializedShapes[0].stroke, null)
 })
 
-test('AUTO updates retain case-insensitive none and transparent paint through materialization', async () => {
+test('AUTO preserves unpainted rectangle surfaces through materialization', async () => {
   const cases = [
-    { type: 'text', text: 'No fill', fill: '#123456', patchKey: 'fill', sentinel: ' TRANSPARENT ' },
-    { type: 'rect', width: 80, height: 40, stroke: '#123456', patchKey: 'stroke', sentinel: ' NONE ' },
+    { type: 'rect', width: 80, height: 40, fill: '#123456', patchKey: 'fill', sentinel: 'transparent' },
+    { type: 'rect', width: 80, height: 40, stroke: '#123456', patchKey: 'stroke', sentinel: null },
   ]
 
   for (const { type, patchKey, sentinel, ...specFields } of cases) {
@@ -196,6 +195,78 @@ test('plot updates with equivalent frame keys are no-ops', () => {
 
   assert.equal(outcome.changed, false)
   assert.equal(outcome.document.version, created.document.version)
+})
+
+test('remote ink accepts six-digit hex and AUTO repairs legacy text and formulas', async () => {
+  const source = createEmptyBoardDocument('Ink')
+  for (const spec of [text, formula]) {
+    for (const fill of [null, 'none', 'transparent', 'default', 'red', '#123', '#12345678', '']) {
+      assert.throws(() => executeDocumentCommand(source, create({ ...spec, fill })), { code: 'invalid_ink' })
+    }
+    const created = executeDocumentCommand(source, create({ ...spec, fill: '#aAbBcC' }))
+    assert.equal(created.result.mathboardInkMode, 'fixed')
+    assert.throws(() => executeDocumentCommand(created.document, update(created.result.id, { fill: null })),
+      { code: 'invalid_ink' })
+    const legacy = structuredClone(created.document)
+    legacy.objects[0].fill = null
+    legacy.objects[0].mathboardInkMode = 'fixed'
+    const repaired = executeDocumentCommand(legacy, update(created.result.id, { mathboardInkMode: 'auto' }))
+    assert.equal(repaired.result.fill, '#000000')
+    assert.equal(repaired.result.mathboardInkMode, 'auto')
+    assert.equal(legacy.objects[0].fill, null)
+  }
+  for (const paint of [null, 'transparent']) {
+    const created = executeDocumentCommand(source, create({ ...rect, fill: paint, stroke: paint }))
+    const repaired = executeDocumentCommand(created.document, update(created.result.id, { mathboardInkMode: 'auto' }))
+    assert.equal(repaired.result.fill, paint)
+    assert.equal(repaired.result.stroke, paint)
+    const { objects } = await materializeBoardDocument(repaired.document, { buildFormula: async () => null })
+    assert.equal(objects[0].fill, paint)
+    assert.equal(objects[0].stroke, paint)
+  }
+  for (const key of ['fill', 'stroke']) {
+    assert.throws(() => executeDocumentCommand(source, create({ ...rect, [key]: 'none' })), { code: 'invalid_ink' })
+    const created = executeDocumentCommand(source, create(rect))
+    assert.throws(() => executeDocumentCommand(created.document, update(created.result.id, { [key]: 'none' })),
+      { code: 'invalid_ink' })
+    for (const paint of ['none', 'NONE', ' None ', '\tNoNe\n']) {
+      const legacy = structuredClone(created.document)
+      legacy.objects[0][key] = paint
+      const { objects } = await materializeBoardDocument(legacy, { buildFormula: async () => null })
+      assert.equal(objects[0][key], null)
+      assert.equal(legacy.objects[0][key], paint)
+    }
+  }
+  assert.throws(() => executeDocumentCommand(source, create({ ...rect, fill: ' NONE ' })), { code: 'invalid_ink' })
+})
+
+test('updateMany shares single-update validation and rejects the whole batch', () => {
+  const created = executeDocumentCommand(createEmptyBoardDocument('Batch'), command('createMany', {
+    specs: [text, formula, plot],
+  }))
+  const [t, f, p] = created.result
+  const batch = updates => command('updateMany', { updates })
+  const original = structuredClone(created.document)
+  for (const updates of [
+    [], Array.from({ length: 101 }, () => ({ id: t.id, patch: {} })),
+    [{ id: t.id, patch: { top: 50 } }, { id: t.id, patch: {} }],
+    [{ id: t.id, patch: { top: 50 } }, { id: f.id, patch: { fill: null } }],
+    [{ id: t.id, patch: { top: 50 } }, { id: 'missing', patch: {} }],
+    [{ id: t.id, patch: { top: 50 } }, { id: f.id, patch: { unexpected: true } }],
+  ]) {
+    assert.throws(() => executeDocumentCommand(created.document, batch(updates)))
+    assert.deepEqual(created.document, original)
+  }
+  const updates = [{ id: p.id, patch: { latex: 'x^3' } }, { id: t.id, patch: { top: 50 } },
+    { id: f.id, patch: { latex: 'x=2' } }]
+  const result = executeDocumentCommand(created.document, batch(updates))
+  assert.equal(result.changed, true)
+  assert.deepEqual(result.result.map(node => node.id), [p.id, t.id, f.id])
+  assert.deepEqual(result.document.objects.map(node => node.id), [t.id, f.id, p.id])
+  assert.deepEqual(result.effects, [{ kind: 'plot_edit' }, { kind: 'formula_edit' }])
+  const noOp = executeDocumentCommand(result.document, batch(updates))
+  assert.equal(noOp.changed, false)
+  assert.deepEqual(noOp.effects, [])
 })
 
 test('BoardDocument materialization failures preserve a safe typed cause for the viewer', async () => {
@@ -392,4 +463,33 @@ test('working-board semantic effects are reported only after confirmed writes', 
   bucket.put = async (...args) => { await put(...args); throw new Error('lost acknowledgement') }
   await assert.rejects(mutate(after.version, create(formula)), { code: 'execution_unknown' })
   assert.equal(effects.length, 4)
+})
+
+test('working-board updateMany commits once and reports effects only after success', async () => {
+  const bucket = fakeBucket()
+  const created = await createWorkingBoard(bucket)
+  const first = await mutateWorkingBoard(bucket, created.ref, created.version,
+    command('createMany', { specs: [text, formula, plot] }))
+  const [t, f, p] = first.result
+  const effects = []
+  const record = effect => effects.push({ effect, writes: bucket.writes })
+  const batch = updates => command('updateMany', { updates })
+  await assert.rejects(mutateWorkingBoard(bucket, created.ref, first.version, batch([
+    { id: t.id, patch: { top: 50 } }, { id: f.id, patch: { fill: null } },
+  ]), record), { code: 'invalid_ink' })
+  assert.equal(bucket.writes, 2)
+  const updates = [{ id: f.id, patch: { latex: 'x=3' } }, { id: p.id, patch: { latex: 'x^3' } }]
+  const result = await mutateWorkingBoard(bucket, created.ref, first.version, batch(updates), record)
+  assert.equal(bucket.writes, 3)
+  assert.deepEqual(effects, [
+    { effect: { kind: 'formula_edit' }, writes: 3 },
+    { effect: { kind: 'plot_edit' }, writes: 3 },
+  ])
+  await assert.rejects(mutateWorkingBoard(bucket, created.ref, first.version, batch(updates), record),
+    { code: 'board_conflict' })
+  const noOp = await mutateWorkingBoard(bucket, created.ref, result.version, batch(updates), record)
+  assert.equal(noOp.version, result.version)
+  assert.equal(noOp.changed, false)
+  assert.equal(bucket.writes, 3)
+  assert.equal(effects.length, 2)
 })

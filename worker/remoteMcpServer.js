@@ -41,8 +41,11 @@ const createPosition = {
   originX: z.literal('left').optional(),
   originY: z.literal('top').optional(),
 }
-const paint = z.union([z.string().max(128), z.null()])
+const color = z.string().regex(/^#[0-9a-fA-F]{6}$/)
+const paint = z.union([color, z.literal('transparent'), z.null()])
+  .describe('Use #RRGGBB for fixed ink. Only rectangles accept transparent or null. Omit for AUTO ink.')
 const inkMode = z.enum(['auto', 'fixed'])
+  .describe('Use auto to restore theme ink even when the stored source fill is black. Fixed preserves an explicit color.')
 
 const rectSpec = z.object({
   type: z.literal('rect'), ...createPosition,
@@ -61,13 +64,15 @@ const textSpec = z.object({
   fontSize: z.number().finite().gt(0).max(100000).optional(),
   fontFamily: z.string().max(128).optional(),
   width: z.number().finite().gt(0).max(100000).optional(),
-  fill: paint.optional(), mathboardInkMode: inkMode.optional(),
+  fill: color.optional().describe('Omit for AUTO ink, or use #RRGGBB for fixed ink.'),
+  mathboardInkMode: inkMode.optional(),
 }).strict()
 
 const formulaSpec = z.object({
   type: z.literal('formula'), ...createPosition,
   latex: z.string().min(1).max(2048),
-  fill: paint.optional(), stroke: paint.optional(), mathboardInkMode: inkMode.optional(),
+  fill: color.optional(), stroke: color.optional().describe('Formula stroke is a fill alias.'),
+  mathboardInkMode: inkMode.optional(),
 }).strict()
 
 const plotWindow = z.object({
@@ -99,14 +104,14 @@ const boardPatch = z.object({
   latex: z.string().min(1).max(2048).optional(),
   fill: paint.optional(), stroke: paint.optional(),
   strokeWidth: z.number().finite().min(0).max(100000).optional(),
-  mathboardInkMode: inkMode.optional(),
+  mathboardInkMode: inkMode.optional().describe('Use auto to restore theme-aware text or formula ink.'),
   syntax: z.literal('latex-v1').optional(),
   mathWindow: plotWindow.optional(),
   frame: plotSpec.shape.frame.optional(),
   axes: z.boolean().optional(), grid: z.boolean().optional(),
   axisNumbers: z.boolean().optional(), border: z.boolean().optional(),
   transparentBackground: z.boolean().optional(), color: z.enum(PLOT_COLORS).optional(),
-}).strict()
+}).strict().describe('Use fields for the observed type. Text accepts text, fontSize, fontFamily and fill. Formula accepts latex, fill and stroke. Rectangle accepts fill, stroke and strokeWidth. Plot uses syntax, latex, mathWindow, frame, axes, grid, axisNumbers, border, transparentBackground and color. All support left, top and opacity.')
 
 const createBoardInput = z.object({ title: z.string().max(200).optional() }).strict()
 const boardMutationBase = { ref: boardRef, expectedVersion }
@@ -118,6 +123,13 @@ const updateInput = z.object({
   ...boardMutationBase,
   objectId: z.string().min(1).max(128),
   patch: boardPatch,
+}).strict()
+const updateManyInput = z.object({
+  ...boardMutationBase,
+  updates: z.array(z.object({
+    objectId: z.string().min(1).max(128),
+    patch: boardPatch,
+  }).strict()).min(1).max(100).describe('Distinct top-level IDs and type-appropriate patches, committed atomically.'),
 }).strict()
 const deleteInput = z.object({
   ...boardMutationBase,
@@ -144,6 +156,7 @@ const TOOL_ERROR_MESSAGES = {
   [C.NESTED_OBJECT_UNSUPPORTED]: ['unsupported_object_operation', 'Nested objects cannot be changed remotely.'],
   [C.INVALID_SPEC]: ['invalid_arguments', 'The semantic object specification is invalid.'],
   [C.INVALID_PATCH]: ['invalid_arguments', 'The semantic object patch is invalid.'],
+  invalid_ink: ['invalid_arguments', 'Use #RRGGBB for fixed ink, or {"mathboardInkMode":"auto"} to restore theme ink. Only rectangles accept unpainted surfaces.'],
   [C.OBJECT_NOT_FOUND]: ['object_not_found', 'The semantic object no longer exists.'],
   invalid_title: ['invalid_arguments', 'The board title is invalid.'],
   storage_unavailable: ['storage_failure', 'Board storage is temporarily unavailable.'],
@@ -276,9 +289,15 @@ export function createRemoteMcpServer(env, requestUrl, {
     _meta: modelTool(),
   }, async () => modelSuccess({
     supportedTypes: ['text', 'formula', 'rect', 'plot'],
-    commands: ['create working board', 'create many', 'update', 'delete', 'observe', 'show board', 'publish share'],
+    commands: ['mathboard_boards_create', 'mathboard_create_many', 'mathboard_update', 'mathboard_update_many',
+      'mathboard_delete', 'mathboard_observe', 'mathboard_show_board'],
     mutationRule: 'Every mutation requires the working-board capability and the expected committed version.',
-    viewerRule: 'The embedded viewer is read-only. Refresh before publishing a changed working board.',
+    authoringRule: 'Use create_many for a lesson. Give long headings their own row and leave room for fractions and plot frames. Coordinates start at the top left. Show the board after writing and compare the rendered version with the committed version before using bounds.',
+    inkRule: 'Omit paint for theme-aware text and formulas. Restore it with {"mathboardInkMode":"auto"}. Fixed ink uses #RRGGBB. Only rectangles accept null or transparent paint. Plots use their color enum.',
+    updateRule: 'Use mathboard_update_many with 1–100 distinct top-level {objectId,patch} entries for one atomic edit. All patches must be valid. The command limit is 64 KiB. There is no remote Undo.',
+    recoveryRule: 'On stale_version or an uncertain write, observe before retrying. Reconcile IDs and use the latest version.',
+    viewerRule: 'The embedded viewer is read-only. After show_board, supporting hosts may provide mathboard_layout in a later turn. Check version and truncated before using measured object bounds. Never claim a visual check from observe alone. Geometry alone cannot verify contrast or mathematical accuracy.',
+    publicationRule: 'The viewer can publish an independent immutable share when the user requests Open in MathBoard.',
   }, 'MathBoard supports bounded semantic text, formula, rectangle and plot authoring.'))
 
   registerAppTool(server, 'mathboard_boards_create', {
@@ -296,7 +315,7 @@ export function createRemoteMcpServer(env, requestUrl, {
 
   registerAppTool(server, 'mathboard_create_many', {
     title: 'Create semantic board objects',
-    description: 'Atomically append a bounded batch of semantic text, formula, rectangle and plot objects to the specified working-board version.',
+    description: 'Append 1–100 text, formula, rectangle or plot objects atomically. Omit fill and stroke for theme-aware text and formulas. Leave space for long headings and fractions.',
     inputSchema: createManyInput,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     _meta: modelTool(),
@@ -309,7 +328,7 @@ export function createRemoteMcpServer(env, requestUrl, {
 
   registerAppTool(server, 'mathboard_update', {
     title: 'Update a semantic board object',
-    description: 'Replace supported semantic fields on a top-level object using an expected committed version. Previous field values are not recoverable through remote Undo.',
+    description: 'Update one top-level object. Restore theme ink with {"mathboardInkMode":"auto"}. Use mathboard_update_many for related edits. No remote Undo is available.',
     inputSchema: updateInput,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     _meta: modelTool(),
@@ -318,6 +337,20 @@ export function createRemoteMcpServer(env, requestUrl, {
       { method: 'update', params: { id: objectId, patch } }, recordCommittedOperation)
     return modelSuccess({ object: outcome.result, version: outcome.version, changed: outcome.changed },
       `Updated semantic object ${objectId} at committed version ${outcome.version}.`)
+  }))
+
+  registerAppTool(server, 'mathboard_update_many', {
+    title: 'Update semantic board objects together',
+    description: 'Atomically update 1–100 distinct top-level objects at an expected committed version. Use type-appropriate patches. Restore theme ink with {"mathboardInkMode":"auto"}. No remote Undo is available.',
+    inputSchema: updateManyInput,
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    _meta: modelTool(),
+  }, runTool(async ({ ref, expectedVersion: version, updates }) => {
+    const outcome = await mutateWorkingBoard(env.BOARD_SHARES, ref, version,
+      { method: 'updateMany', params: { updates: updates.map(({ objectId: id, patch }) => ({ id, patch })) } },
+      recordCommittedOperation)
+    return modelSuccess({ objects: outcome.result, version: outcome.version, changed: outcome.changed },
+      `Processed ${outcome.result.length} semantic objects at committed version ${outcome.version}.`)
   }))
 
   registerAppTool(server, 'mathboard_delete', {
@@ -335,7 +368,7 @@ export function createRemoteMcpServer(env, requestUrl, {
 
   registerAppTool(server, 'mathboard_observe', {
     title: 'Observe semantic board content',
-    description: 'Read the current semantic objects and committed version. This reports no fabricated viewport or rendering state.',
+    description: 'Read the current semantic objects and committed version. For measured bounds, show the board in a host that supports viewer model context.',
     inputSchema: readInput,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _meta: modelTool(),
@@ -348,7 +381,7 @@ export function createRemoteMcpServer(env, requestUrl, {
 
   registerAppTool(server, 'mathboard_show_board', {
     title: 'Show MathBoard board',
-    description: 'Open the read-only MathBoard Apps viewer at the current committed version.',
+    description: 'Open the read-only viewer. After rendering, supporting hosts can receive mathboard_layout with the version and measured object bounds in board units.',
     inputSchema: readInput,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     _meta: {
@@ -358,7 +391,7 @@ export function createRemoteMcpServer(env, requestUrl, {
   }, runTool(async ({ ref }) => {
     const board = await readWorkingBoard(env.BOARD_SHARES, ref)
     return toolSuccess({ document: board.document, version: board.version },
-      `Displaying committed version ${board.version} in the read-only MathBoard viewer.`,
+      `Sent committed version ${board.version} to the viewer. Check for matching layout context before assessing overlaps.`,
       { committedVersion: board.version })
   }))
 

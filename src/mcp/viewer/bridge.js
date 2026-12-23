@@ -7,6 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 import { App, PostMessageTransport } from '@modelcontextprotocol/ext-apps'
 import { classifyMcpHost, createViewerAnalytics } from '../../analytics/mcp.js'
 import { markViewerEvent } from './renderTimings.js'
+import { createLayoutPublisher } from './layoutContext.js'
 
 /** MCP Apps protocol boundary kept outside the Vue viewer. */
 export function createViewerBridge(onTeardown) {
@@ -16,6 +17,7 @@ export function createViewerBridge(onTeardown) {
     { autoResize: true },
   )
   const events = new EventTarget()
+  const layout = createLayoutPublisher(app)
   const dispatch = (name, detail) => {
     markViewerEvent(name)
     events.dispatchEvent(new CustomEvent(name, { detail }))
@@ -36,6 +38,7 @@ export function createViewerBridge(onTeardown) {
   let connected = false
   app.onteardown = async () => {
     connected = false
+    layout.dispose()
     analytics.dispose()
     await onTeardown()
     return {}
@@ -46,6 +49,7 @@ export function createViewerBridge(onTeardown) {
     app,
     events,
     analytics,
+    layout,
     async connect() {
       await app.connect(transport)
       connected = true

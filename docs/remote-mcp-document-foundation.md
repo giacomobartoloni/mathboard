@@ -25,12 +25,15 @@ AI/MCP host → stateless Worker MCP endpoint → semantic BoardDocument command
 
 ### Exposed semantic tools
 
+See [Remote authoring and layout verification](remote-mcp-authoring.md) for the lesson workflow and regression case.
+
 | Tool | Visibility | Effect |
 | --- | --- | --- |
 | `mathboard_help` | Model | Reports the supported subset and version rule. |
 | `mathboard_boards_create` | Model | Creates an encrypted working board and returns its capability. |
 | `mathboard_create_many` | Model | Creates a bounded batch of text, formula, rectangle and plot objects. |
 | `mathboard_update` | Model | Updates supported fields on one top-level semantic object. |
+| `mathboard_update_many` | Model | Updates up to 100 distinct top-level objects atomically. |
 | `mathboard_delete` | Model | Deletes one top-level semantic object. |
 | `mathboard_observe` | Model | Reads current semantic content and committed version. |
 | `mathboard_show_board` | Model | Loads the viewer resource with a board reference and committed document. |
@@ -40,7 +43,7 @@ AI/MCP host → stateless Worker MCP endpoint → semantic BoardDocument command
 
 Every mutation requires an explicit board reference and expected version. Tool visibility is a UX convention, not an authorization boundary. The viewer has no editing controls, but a capability holder can invoke model-facing mutation tools.
 
-Document validation does not prove that every LaTeX formula or plot expression is renderable. Materialization errors are surfaced without replacing the last-good frame. Remote authoring intentionally does not expose renderer-dependent editing commands, nested-object mutation, viewport claims, selection, layout or screenshots.
+Document validation does not prove that every LaTeX formula or plot expression is renderable. Materialization errors are surfaced without replacing the last-good frame. Remote authoring intentionally does not expose renderer-dependent editing commands, nested-object mutation, viewport claims, selection or screenshots. Supporting hosts can receive versioned layout measurements from the viewer after a successful render.
 
 Changed documents are capped at 480 KiB of serialized UTF-8 JSON before encryption and conditional storage write. An oversized mutation returns `board_too_large` and the current committed version without writing. The transport's 512 KiB response limit is a separate bound. If a working-board create commits but its acknowledgement is lost, the structured error carries a recovery reference including the newly generated capability; the client must call `mathboard_observe` with that reference before retrying creation. Do not log or persist that recovery capability. An uncertain share publication similarly returns a version-bound recovery reference; the viewer checks it with `mathboard_check_publication` before offering another publication. Delayed publication responses remain tied to the board ID and displayed version captured when the request began, so a response for an older version cannot open or replace a newer displayed version.
 

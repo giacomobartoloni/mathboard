@@ -12,6 +12,7 @@ const expected = {
   mathboard_boards_create:     [false, false, false, false, 'model'],
   mathboard_create_many:       [false, false, false, false, 'model'],
   mathboard_update:            [false, true, true, false, 'model'],
+  mathboard_update_many:       [false, true, true, false, 'model'],
   mathboard_delete:            [false, true, false, false, 'model'],
   mathboard_observe:           [true, false, true, false, 'model'],
   mathboard_show_board:        [true, false, true, false, 'model'],

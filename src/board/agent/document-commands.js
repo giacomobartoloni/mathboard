@@ -15,7 +15,7 @@ import { PLOT_KEYS, plotSemanticProps } from '../../plots/plotSpec.js'
 import { boardDocumentVersionForObjects, validateBoardDocument } from '../persistence/schema.js'
 
 const TYPES = new Set(['rect', 'text', 'formula', 'plot'])
-const METHODS = new Set(['observe', 'create', 'createMany', 'update', 'delete'])
+const METHODS = new Set(['observe', 'create', 'createMany', 'update', 'updateMany', 'delete'])
 const MAX_BATCH = 100
 const MAX_COMMAND_BYTES = 64 * 1024
 
@@ -43,6 +43,17 @@ function sameJsonValue(left, right) {
 
 function onlyKeys(value, keys) {
   if (!record(value) || Object.keys(value).some(key => !keys.includes(key))) fail('invalid_command')
+}
+
+// Remote paint is deliberately portable across the viewer's rendering engines.
+function validateInk(kind, value) {
+  for (const key of ['fill', 'stroke']) {
+    if (!Object.hasOwn(value, key)) continue
+    const paint = value[key]
+    if (typeof paint === 'string' && /^#[\da-f]{6}$/i.test(paint)) continue
+    if (kind === 'rect' && (paint === null || paint === 'transparent')) continue
+    fail('invalid_ink')
+  }
 }
 
 function findNested(nodes, id) {
@@ -81,10 +92,17 @@ function validateBounds(node) {
   if ('opacity' in node && (node.opacity < 0 || node.opacity > 1)) fail(C.INVALID_SPEC)
 }
 
+// Store a light-board source color. The viewer applies the current theme.
+function resetAutoInk(node) {
+  if (node.type === 'rect' && hasPaint(node.stroke)) node.stroke = '#000000'
+  if (node.type === 'text' || node.type === 'formula') node.fill = '#000000'
+}
+
 // Use explicit semantic paint. No claim is made about renderer-derived dimensions.
 function createNode(spec) {
   if (!record(spec) || !TYPES.has(spec.type)) fail('unsupported_object_type')
   onlyKeys(spec, [...CREATE_COMMON, ...TYPE_FIELDS[spec.type]])
+  validateInk(spec.type, spec)
   assertPublicPlotCreates('create', { spec })
   validateCreateSpec(spec)
   validateBounds(spec)
@@ -104,10 +122,7 @@ function createNode(spec) {
       node.fill = node.fill === undefined ? (node.stroke ?? '#000000') : node.fill
       if (node.type === 'formula') delete node.stroke
     }
-    if (node.mathboardInkMode === 'auto') {
-      if (node.type === 'rect') node.stroke = '#000000'
-      else node.fill = '#000000'
-    }
+    if (node.mathboardInkMode === 'auto') resetAutoInk(node)
   }
   return node
 }
@@ -117,6 +132,7 @@ function updateNode(node, patch) {
   const allowed = [...POSITION, ...TYPE_FIELDS[node.type].filter(key =>
     !['width', 'height', 'rx', 'ry'].includes(key))]
   onlyKeys(patch, allowed)
+  validateInk(node.type, patch)
   validateObjectPatch(patch, node.type === 'rect' ? 'shape' : node.type)
   validateBounds(patch)
   const normalized = normalizeUpdatePaint(structuredClone(patch), node.type)
@@ -125,12 +141,14 @@ function updateNode(node, patch) {
     validateCreateSpec(merged)
     Object.assign(merged, plotSemanticProps(merged))
   }
-  // AUTO ink is source metadata, not a second theme engine.
-  if (merged.mathboardInkMode === 'auto') {
-    if (merged.type === 'rect' && hasPaint(merged.stroke)) merged.stroke = '#000000'
-    if (merged.type !== 'rect' && hasPaint(merged.fill)) merged.fill = '#000000'
-  }
+  if (normalized.mathboardInkMode === 'auto') resetAutoInk(merged)
   return merged
+}
+
+function editEffect(current, patch) {
+  if (current.type === 'plot') return { kind: 'plot_edit' }
+  if (current.type === 'formula' && ['latex', 'fill', 'stroke', 'mathboardInkMode']
+    .some(field => Object.hasOwn(patch, field))) return { kind: 'formula_edit' }
 }
 
 /** Request-scoped document operations. No canvas, I/O, history or viewport. */
@@ -145,7 +163,7 @@ export function executeDocumentCommand(source, command) {
     return { document, result: structuredClone(document.objects), changed: false }
   }
   let result
-  let effect
+  const effects = []
   let changed = true
   if (command.method === 'create' || command.method === 'createMany') {
     onlyKeys(params, command.method === 'create' ? ['spec'] : ['specs'])
@@ -153,26 +171,40 @@ export function executeDocumentCommand(source, command) {
     if (!Array.isArray(specs) || !specs.length || specs.length > MAX_BATCH) fail(C.INVALID_SPEC)
     const nodes = specs.map(createNode)
     document.objects.push(...nodes)
-    effect = { kind: 'create', objectKinds: nodes.map(node => node.type === 'rect' ? 'shape' : node.type) }
+    effects.push({ kind: 'create', objectKinds: nodes.map(node => node.type === 'rect' ? 'shape' : node.type) })
     result = command.method === 'create' ? nodes[0] : nodes
-  } else {
-    onlyKeys(params, command.method === 'update' ? ['id', 'patch'] : ['id'])
+  } else if (command.method === 'delete') {
+    onlyKeys(params, ['id'])
     const index = targetIndex(document.objects, params.id)
-    if (command.method === 'delete') {
-      result = document.objects.splice(index, 1)[0]
-      effect = { kind: 'delete', objectKinds: [result.type === 'rect' ? 'shape' : result.type] }
-    } else {
+    result = document.objects.splice(index, 1)[0]
+    effects.push({ kind: 'delete', objectKinds: [result.type === 'rect' ? 'shape' : result.type] })
+  } else {
+    const single = command.method === 'update'
+    if (!single) onlyKeys(params, ['updates'])
+    const updates = single ? [params] : params.updates
+    if (!Array.isArray(updates) || !updates.length || updates.length > MAX_BATCH) fail(C.INVALID_PATCH)
+    const seen = new Set()
+    changed = false
+    // Work on the request-local clone. A failed edit discards the entire document.
+    const nodes = []
+    for (const update of updates) {
+      onlyKeys(update, ['id', 'patch'])
+      if (seen.has(update.id)) fail('invalid_command')
+      seen.add(update.id)
+      const index = targetIndex(document.objects, update.id)
       const current = document.objects[index]
-      result = updateNode(current, params.patch)
-      changed = !sameJsonValue(current, result)
-      // Match the native controller's semantic edit paths, not generic transforms.
-      if (current.type === 'plot') effect = { kind: 'plot_edit' }
-      else if (current.type === 'formula' && ['latex', 'fill', 'stroke', 'mathboardInkMode']
-        .some(field => Object.hasOwn(params.patch, field))) effect = { kind: 'formula_edit' }
-      document.objects[index] = result
+      const next = updateNode(current, update.patch)
+      if (!sameJsonValue(current, next)) {
+        changed = true
+        document.objects[index] = next
+        const effect = editEffect(current, update.patch)
+        if (effect) effects.push(effect)
+      }
+      nodes.push(next)
     }
+    result = single ? nodes[0] : nodes
   }
   if (changed) document.version = boardDocumentVersionForObjects(document.objects)
   validateBoardDocument(document)
-  return { document, result: structuredClone(result), changed, ...(changed && effect ? { effect } : {}) }
+  return { document, result: structuredClone(result), changed, effects }
 }

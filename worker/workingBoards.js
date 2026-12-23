@@ -108,8 +108,10 @@ export async function mutateWorkingBoard(bucket, ref, expectedVersion, command, 
     customMetadata: { expiresAt: stored.customMetadata.expiresAt },
     httpMetadata: { contentType: 'application/octet-stream' },
   })
-  if (outcome.effect && onCommittedOperation) {
-    try { onCommittedOperation(outcome.effect) } catch { /* Telemetry cannot undo a confirmed commit. */ }
+  if (onCommittedOperation) {
+    for (const effect of outcome.effects) {
+      try { onCommittedOperation(effect) } catch { /* Telemetry cannot undo a confirmed commit. */ }
+    }
   }
   return { result: outcome.result, version, changed: true }
 }

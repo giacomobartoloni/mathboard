@@ -71,6 +71,14 @@ test('official Client initializes Streamable HTTP and discovers typed model and 
   assert.equal(Object.hasOwn(patch, 'originX'), false)
   assert.equal(Object.hasOwn(patch, 'originY'), false)
   assert.deepEqual(patch.color.enum, ['auto', '#2563eb', '#dc2626', '#16a34a', '#9333ea'])
+  const many = tools.find(tool => tool.name === 'mathboard_update_many')
+  assert.equal(many.inputSchema.properties.updates.minItems, 1)
+  assert.equal(many.inputSchema.properties.updates.maxItems, 100)
+  assert.deepEqual(many.inputSchema.properties.updates.items.required.sort(), ['objectId', 'patch'])
+  const help = value(await call('mathboard_help', {}))
+  assert.ok(help.commands.includes('mathboard_update_many'))
+  assert.match(help.inkRule, /mathboardInkMode/)
+  assert.match(help.viewerRule, /truncated/)
 })
 
 test('official resource discovery and read returns the first-party MCP Apps bundle and exact CSP origin', async () => {
@@ -260,6 +268,96 @@ test('creation origins remain supported and invalid semantic patches do not comm
   assert.equal(invalidOrigin.isError, true)
   const invalidColor = await call('mathboard_update', { ...args, patch: { color: 'not-a-plot-color' } })
   assert.equal(invalidColor.isError, true)
+  const observed = value(await call('mathboard_observe', { ref: created.ref }))
+  assert.equal(observed.version, committed.version)
+  assert.deepEqual(observed.objects, committed.objects)
+})
+
+test('quadratic lesson repairs all labels atomically and preserves formulas and plot', async () => {
+  const created = await createBoard('Quadratic lesson regression')
+  const labels = ['Equazioni di secondo grado', 'Caso b = 0', 'Il discriminante', 'Esempio risolto',
+    'Controllo per fattorizzazione', 'La parabola incontra l’asse x in 2 e 3']
+  const formulas = ['x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}', 'x^2=-c/a', '\\Delta=b^2-4ac',
+    '\\Delta>0', '\\Delta=0', '\\Delta<0', '\\Delta=25-24=1', 'x=\\frac{5\\pm1}{2}']
+  const committed = value(await call('mathboard_create_many', {
+    ref: created.ref, expectedVersion: created.version,
+    specs: [
+      ...labels.map((text, i) => ({ type: 'text', text, left: 20, top: i * 40, fill: '#111827' })),
+      ...formulas.map((latex, i) => ({ type: 'formula', latex, left: 200, top: i * 40 })),
+      { ...plot, latex: 'x^2-5x+6', mathWindow: { xMin: -1, xMax: 6, yMin: -1, yMax: 6 } },
+    ],
+  }))
+  const ref = created.ref
+  const expectedVersion = committed.version
+  const ids = committed.objects.slice(0, 6).map(object => object.id)
+  const observe = async () => value(await call('mathboard_observe', { ref }))
+  const update = async (version, updates) => call('mathboard_update_many', { ref, expectedVersion: version, updates })
+  const updates = ids.map((objectId, i) => ({
+    objectId, patch: { mathboardInkMode: 'auto', ...(i === 2 ? { top: 140 } : {}) },
+  }))
+
+  for (const fill of [null, 'default']) {
+    const rejected = await call('mathboard_update', { ref, expectedVersion, objectId: ids[0], patch: { fill } })
+    assert.equal(rejected.isError, true)
+    if (fill === null) assert.match(rejected.structuredContent.error.message, /mathboardInkMode/)
+    assert.equal((await observe()).version, expectedVersion)
+  }
+  for (const bad of [null, 'none', 'transparent', 'default']) {
+    const rejected = await update(expectedVersion, [
+      updates[0], { objectId: ids[1], patch: { fill: bad } },
+    ])
+    assert.equal(rejected.isError, true)
+    assert.equal((await observe()).version, expectedVersion)
+  }
+  const duplicate = await update(expectedVersion, [updates[0], updates[0]])
+  assert.equal(duplicate.isError, true)
+  const unknown = await update(expectedVersion, [updates[0], { objectId: 'missing', patch: { top: 5 } }])
+  assert.equal(unknown.isError, true)
+  assert.deepEqual((await observe()).objects, committed.objects)
+
+  const repaired = value(await update(expectedVersion, updates))
+  assert.equal(repaired.changed, true)
+  assert.notEqual(repaired.version, expectedVersion)
+  assert.deepEqual(repaired.objects.map(object => object.id), ids)
+  assert.ok(repaired.objects.every(object => object.mathboardInkMode === 'auto'))
+  assert.equal(repaired.objects[2].top, 140)
+  const observed = await observe()
+  assert.equal(observed.version, repaired.version)
+  assert.deepEqual(observed.objects.slice(6), committed.objects.slice(6))
+  assert.deepEqual(observed.objects.slice(6, 14).map(object => object.latex), formulas)
+  assert.equal(observed.objects[14].type, 'plot')
+
+  const stale = await update(expectedVersion, updates)
+  assert.equal(stale.structuredContent.error.code, 'stale_version')
+  const noOp = value(await update(repaired.version, updates))
+  assert.equal(noOp.changed, false)
+  assert.equal(noOp.version, repaired.version)
+  const shown = value(await call('mathboard_show_board', { ref }))
+  assert.equal(shown.version, repaired.version)
+  assert.equal(Object.hasOwn(observed, 'bounds'), false)
+})
+
+test('rectangle rejects none on create and update without committing a partial batch', async () => {
+  const created = await createBoard('Rectangle paint')
+  const rect = { type: 'rect', width: 80, height: 40, fill: 'transparent', stroke: null }
+  for (const key of ['fill', 'stroke']) {
+    const rejected = await call('mathboard_create_many', {
+      ref: created.ref, expectedVersion: created.version, specs: [{ ...rect, [key]: 'none' }],
+    })
+    assert.equal(rejected.isError, true)
+  }
+  const committed = value(await call('mathboard_create_many', {
+    ref: created.ref, expectedVersion: created.version, specs: [rect, rect],
+  }))
+  const [first, second] = committed.objects
+  const rejected = await call('mathboard_update_many', {
+    ref: created.ref, expectedVersion: committed.version,
+    updates: [
+      { objectId: first.id, patch: { top: 50 } },
+      { objectId: second.id, patch: { stroke: 'none' } },
+    ],
+  })
+  assert.equal(rejected.isError, true)
   const observed = value(await call('mathboard_observe', { ref: created.ref }))
   assert.equal(observed.version, committed.version)
   assert.deepEqual(observed.objects, committed.objects)
