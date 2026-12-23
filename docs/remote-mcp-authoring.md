@@ -14,7 +14,7 @@ This contract applies to the remote working board. The local editor and desktop 
 
 For theme-aware text and formulas omit paint on creation. To restore theme ink on an existing object use `{"mathboardInkMode":"auto"}`. AUTO can store a black source fill. The viewer resolves it at render time for light, dark and chalkboard. Inspect the mode when interpreting a response.
 
-A deliberate fixed color uses `fill` in #RRGGBB form. Formula stroke is a fill alias. New remote writes use six-digit hex for predictable rendering. Text and formulas reject null, transparent, none and default as paint. Rectangles can omit paint on a surface using null, none or transparent. Plots use their separate color enum including auto. Explicit opacity remains independent. Existing stored documents stay readable. Resetting AUTO repairs even a legacy text with null fill.
+A deliberate fixed color uses `fill` in #RRGGBB form. Formula stroke is a fill alias. New remote writes use six-digit hex for predictable rendering. Text and formulas reject null, transparent, none and default as paint. Rectangles can omit paint on a surface using null or transparent. Plots use their separate color enum including auto. Explicit opacity remains independent. Existing stored documents stay readable. Resetting AUTO repairs even a legacy text with null fill.
 
 ## One atomic edit
 

@@ -336,3 +336,29 @@ test('quadratic lesson repairs all labels atomically and preserves formulas and 
   assert.equal(shown.version, repaired.version)
   assert.equal(Object.hasOwn(observed, 'bounds'), false)
 })
+
+test('rectangle rejects none on create and update without committing a partial batch', async () => {
+  const created = await createBoard('Rectangle paint')
+  const rect = { type: 'rect', width: 80, height: 40, fill: 'transparent', stroke: null }
+  for (const key of ['fill', 'stroke']) {
+    const rejected = await call('mathboard_create_many', {
+      ref: created.ref, expectedVersion: created.version, specs: [{ ...rect, [key]: 'none' }],
+    })
+    assert.equal(rejected.isError, true)
+  }
+  const committed = value(await call('mathboard_create_many', {
+    ref: created.ref, expectedVersion: created.version, specs: [rect, rect],
+  }))
+  const [first, second] = committed.objects
+  const rejected = await call('mathboard_update_many', {
+    ref: created.ref, expectedVersion: committed.version,
+    updates: [
+      { objectId: first.id, patch: { top: 50 } },
+      { objectId: second.id, patch: { stroke: 'none' } },
+    ],
+  })
+  assert.equal(rejected.isError, true)
+  const observed = value(await call('mathboard_observe', { ref: created.ref }))
+  assert.equal(observed.version, committed.version)
+  assert.deepEqual(observed.objects, committed.objects)
+})

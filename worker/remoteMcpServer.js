@@ -42,8 +42,8 @@ const createPosition = {
   originY: z.literal('top').optional(),
 }
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/)
-const paint = z.union([color, z.enum(['none', 'transparent']), z.null()])
-  .describe('Use #RRGGBB for fixed ink. Only rectangles accept none, transparent or null. Omit for AUTO ink.')
+const paint = z.union([color, z.literal('transparent'), z.null()])
+  .describe('Use #RRGGBB for fixed ink. Only rectangles accept transparent or null. Omit for AUTO ink.')
 const inkMode = z.enum(['auto', 'fixed'])
   .describe('Use auto to restore theme ink even when the stored source fill is black. Fixed preserves an explicit color.')
 
@@ -293,7 +293,7 @@ export function createRemoteMcpServer(env, requestUrl, {
       'mathboard_delete', 'mathboard_observe', 'mathboard_show_board'],
     mutationRule: 'Every mutation requires the working-board capability and the expected committed version.',
     authoringRule: 'Use create_many for a lesson. Give long headings their own row and leave room for fractions and plot frames. Coordinates start at the top left. Show the board after writing and compare the rendered version with the committed version before using bounds.',
-    inkRule: 'Omit paint for theme-aware text and formulas. Restore it with {"mathboardInkMode":"auto"}. Fixed ink uses #RRGGBB. Only rectangles accept null, none or transparent paint. Plots use their color enum.',
+    inkRule: 'Omit paint for theme-aware text and formulas. Restore it with {"mathboardInkMode":"auto"}. Fixed ink uses #RRGGBB. Only rectangles accept null or transparent paint. Plots use their color enum.',
     updateRule: 'Use mathboard_update_many with 1–100 distinct top-level {objectId,patch} entries for one atomic edit. All patches must be valid. The command limit is 64 KiB. There is no remote Undo.',
     recoveryRule: 'On stale_version or an uncertain write, observe before retrying. Reconcile IDs and use the latest version.',
     viewerRule: 'The embedded viewer is read-only. After show_board, supporting hosts may provide mathboard_layout in a later turn. Check version and truncated before using measured object bounds. Never claim a visual check from observe alone. Geometry alone cannot verify contrast or mathematical accuracy.',

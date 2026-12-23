@@ -153,7 +153,7 @@ test('remote paint rejects invisible text and retains explicit unpainted rectang
 test('AUTO preserves unpainted rectangle surfaces through materialization', async () => {
   const cases = [
     { type: 'rect', width: 80, height: 40, fill: '#123456', patchKey: 'fill', sentinel: 'transparent' },
-    { type: 'rect', width: 80, height: 40, stroke: '#123456', patchKey: 'stroke', sentinel: 'none' },
+    { type: 'rect', width: 80, height: 40, stroke: '#123456', patchKey: 'stroke', sentinel: null },
   ]
 
   for (const { type, patchKey, sentinel, ...specFields } of cases) {
@@ -197,7 +197,7 @@ test('plot updates with equivalent frame keys are no-ops', () => {
   assert.equal(outcome.document.version, created.document.version)
 })
 
-test('remote ink accepts six-digit hex and AUTO repairs legacy text and formulas', () => {
+test('remote ink accepts six-digit hex and AUTO repairs legacy text and formulas', async () => {
   const source = createEmptyBoardDocument('Ink')
   for (const spec of [text, formula]) {
     for (const fill of [null, 'none', 'transparent', 'default', 'red', '#123', '#12345678', '']) {
@@ -215,11 +215,25 @@ test('remote ink accepts six-digit hex and AUTO repairs legacy text and formulas
     assert.equal(repaired.result.mathboardInkMode, 'auto')
     assert.equal(legacy.objects[0].fill, null)
   }
-  for (const paint of [null, 'none', 'transparent']) {
+  for (const paint of [null, 'transparent']) {
     const created = executeDocumentCommand(source, create({ ...rect, fill: paint, stroke: paint }))
     const repaired = executeDocumentCommand(created.document, update(created.result.id, { mathboardInkMode: 'auto' }))
     assert.equal(repaired.result.fill, paint)
     assert.equal(repaired.result.stroke, paint)
+    const { objects } = await materializeBoardDocument(repaired.document, { buildFormula: async () => null })
+    assert.equal(objects[0].fill, paint)
+    assert.equal(objects[0].stroke, paint)
+  }
+  for (const key of ['fill', 'stroke']) {
+    assert.throws(() => executeDocumentCommand(source, create({ ...rect, [key]: 'none' })), { code: 'invalid_ink' })
+    const created = executeDocumentCommand(source, create(rect))
+    assert.throws(() => executeDocumentCommand(created.document, update(created.result.id, { [key]: 'none' })),
+      { code: 'invalid_ink' })
+    const legacy = structuredClone(created.document)
+    legacy.objects[0][key] = 'none'
+    const { objects } = await materializeBoardDocument(legacy, { buildFormula: async () => null })
+    assert.equal(objects[0][key], null)
+    assert.equal(legacy.objects[0][key], 'none')
   }
   assert.throws(() => executeDocumentCommand(source, create({ ...rect, fill: ' NONE ' })), { code: 'invalid_ink' })
 })

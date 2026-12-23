@@ -51,7 +51,7 @@ function validateInk(kind, value) {
     if (!Object.hasOwn(value, key)) continue
     const paint = value[key]
     if (typeof paint === 'string' && /^#[\da-f]{6}$/i.test(paint)) continue
-    if (kind === 'rect' && (paint === null || ['none', 'transparent'].includes(paint))) continue
+    if (kind === 'rect' && (paint === null || paint === 'transparent')) continue
     fail('invalid_ink')
   }
 }
