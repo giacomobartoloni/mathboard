@@ -5,6 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 */
 
 import { getMathBoardObjectId } from '../../board/ids.js'
+import { measureSceneBounds } from '../../board/observe/measureSceneBounds.js'
 
 const MAX_OBJECTS = 100
 // Remote commands generate these IDs. Reject arbitrary document strings here.
@@ -23,14 +24,12 @@ export function measureLayout(version, objects) {
     }
     const id = getMathBoardObjectId(object)
     let bounds
-    try { bounds = object.getBoundingRect() } catch { /* Skip unmeasurable objects. */ }
-    const { left, top, width, height } = bounds || {}
-    if (!OBJECT_ID.test(id || '') || ![left, top, width, height].every(Number.isFinite)
-      || width < 0 || height < 0) {
+    try { bounds = measureSceneBounds(object) } catch { /* Skip unmeasurable objects. */ }
+    if (!OBJECT_ID.test(id || '') || !bounds) {
       truncated = true
       continue
     }
-    boxes.push({ id, left, top, width, height })
+    boxes.push({ id, ...bounds })
   }
   return { type: 'mathboard_layout', version, objects: boxes, truncated }
 }

@@ -28,6 +28,7 @@ import { validateCreateSpec, validateObjectPatch } from './objects/validateCreat
 import { TRANSFORM_KEYS } from './objects/constants.js'
 import { snapshotObject, snapshotsEqual, applySnapshot } from '../history/commandLog.js'
 import { serializeBoardState } from './observe/serializeBoardState.js'
+import { measureSceneBounds } from './observe/measureSceneBounds.js'
 import { withPlotStatus } from './observe/publicPlotStatus.js'
 import { BoardControllerError, BOARD_CONTROLLER_ERROR_CODES as C } from './BoardControllerError.js'
 
@@ -471,17 +472,17 @@ export class BoardController {
         object.group = undefined
         object.set(Object.fromEntries(TRANSFORM_KEYS.map(key => [key, absolute[key]])))
         object.setCoords()
-        bounds = object.getBoundingRect()
+        bounds = measureSceneBounds(object)
       } finally {
         object.group = group
         object.set(local); object.setCoords()
         object.dirty = dirty; group.dirty = groupDirty
       }
-    } else bounds = object.getBoundingRect()
-    if (!['left', 'top', 'width', 'height'].every(key => Number.isFinite(bounds[key]))) {
+    } else bounds = measureSceneBounds(object)
+    if (!bounds) {
       throw new BoardControllerError(C.INVALID_SPEC, 'Cannot measure nonfinite geometry.')
     }
-    return { id, ...structuredClone(bounds) }
+    return { id, ...bounds }
   }
 
   async layout(options) {
