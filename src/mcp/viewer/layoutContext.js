@@ -39,15 +39,20 @@ export function createLayoutPublisher(app) {
   let disposed = false
   let sent = false
   let pending = null
+  let needsClear = false
   let sending = false
 
   async function flush() {
     if (sending || disposed) return
     sending = true
     try {
-      while (pending && !disposed) {
-        const { report, isCurrent } = pending
-        pending = null
+      while ((needsClear || pending) && !disposed) {
+        const next = needsClear
+          ? { report: { type: 'mathboard_layout', available: false }, isCurrent: () => true }
+          : pending
+        if (needsClear) needsClear = false
+        else pending = null
+        const { report, isCurrent } = next
         if (!isCurrent()) continue
         const capabilities = app.getHostCapabilities()?.updateModelContext
         const params = capabilities?.structuredContent
@@ -71,16 +76,15 @@ export function createLayoutPublisher(app) {
       void flush()
     },
     clear() {
-      if (!sent || disposed) {
-        pending = null
-        return
-      }
-      pending = { report: { type: 'mathboard_layout', available: false }, isCurrent: () => true }
+      pending = null
+      if (!sent || disposed) return
+      needsClear = true
       void flush()
     },
     dispose() {
       disposed = true
       pending = null
+      needsClear = false
     },
   }
 }

@@ -186,7 +186,8 @@ export function executeDocumentCommand(source, command) {
     const seen = new Set()
     changed = false
     // Work on the request-local clone. A failed edit discards the entire document.
-    const nodes = updates.map(update => {
+    const nodes = []
+    for (const update of updates) {
       onlyKeys(update, ['id', 'patch'])
       if (seen.has(update.id)) fail('invalid_command')
       seen.add(update.id)
@@ -199,8 +200,8 @@ export function executeDocumentCommand(source, command) {
         const effect = editEffect(current, update.patch)
         if (effect) effects.push(effect)
       }
-      return next
-    })
+      nodes.push(next)
+    }
     result = single ? nodes[0] : nodes
   }
   if (changed) document.version = boardDocumentVersionForObjects(document.objects)

@@ -85,3 +85,52 @@ test('clears previously sent context when switching boards', async () => {
   assert.deepEqual(calls[1], { structuredContent: { type: 'mathboard_layout', available: false } })
   publisher.dispose()
 })
+
+test('preserves a clear when a queued replacement becomes stale during a send', async () => {
+  let release
+  let current = true
+  const calls = []
+  const publisher = createLayoutPublisher({
+    getHostCapabilities: () => ({ updateModelContext: { structuredContent: {} } }),
+    updateModelContext: params => {
+      calls.push(params)
+      if (calls.length === 1) return new Promise(resolve => { release = resolve })
+      return Promise.resolve()
+    },
+  })
+  publisher.publish(measureLayout('v1', []), () => true)
+  publisher.clear()
+  publisher.publish(measureLayout('v2', []), () => current)
+  current = false
+  release()
+  await tick()
+  assert.deepEqual(calls, [
+    { structuredContent: measureLayout('v1', []) },
+    { structuredContent: { type: 'mathboard_layout', available: false } },
+  ])
+  publisher.dispose()
+})
+
+test('sends a clear before a current replacement queued during a send', async () => {
+  let release
+  const calls = []
+  const publisher = createLayoutPublisher({
+    getHostCapabilities: () => ({ updateModelContext: { structuredContent: {} } }),
+    updateModelContext: params => {
+      calls.push(params)
+      if (calls.length === 1) return new Promise(resolve => { release = resolve })
+      return Promise.resolve()
+    },
+  })
+  publisher.publish(measureLayout('v1', []), () => true)
+  publisher.clear()
+  publisher.publish(measureLayout('v2', []), () => true)
+  release()
+  await tick()
+  assert.deepEqual(calls, [
+    { structuredContent: measureLayout('v1', []) },
+    { structuredContent: { type: 'mathboard_layout', available: false } },
+    { structuredContent: measureLayout('v2', []) },
+  ])
+  publisher.dispose()
+})

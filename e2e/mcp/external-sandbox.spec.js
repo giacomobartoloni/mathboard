@@ -50,8 +50,8 @@ test('remote build expands a short inline iframe and renders a plot in an extern
           mathWindow: { xMin: -5, xMax: 5, yMin: -6, yMax: 8 },
           frame: { width: 360, height: 240 }, axes: true, grid: true,
           color: '#2563eb', left: 10, top: 70 },
-        { type: 'text', text: 'Equazioni di secondo grado', left: 10, top: 330, fontSize: 24, fill: '#111827' },
-        { type: 'text', text: 'Il discriminante', left: 90, top: 330, fontSize: 22, fill: '#111827' },
+        { type: 'text', text: 'Equazioni di secondo grado', left: 10, top: 330, fontSize: 24, fill: '#ff00ff' },
+        { type: 'text', text: 'Il discriminante', left: 90, top: 330, fontSize: 22, fill: '#ff00ff' },
         ...['Caso b = 0', 'Esempio risolto', 'Controllo per fattorizzazione', 'La parabola'].map((text, i) =>
           ({ type: 'text', text, left: 400, top: 20 + i * 90 })),
         ...['ax^2+bx+c=0', 'x^2=-c/a', '\\Delta=b^2-4ac', '\\Delta>0', '\\Delta=0',
@@ -246,10 +246,13 @@ test('remote build expands a short inline iframe and renders a plot in an extern
       })
       await frame.getByRole('button', { name: /Theme: Light/ }).click()
       await frame.getByRole('button', { name: /Theme: Dark/ }).click()
+      const fixedPixels = () => countCanvasInk(canvas, '#ff00ff')
+      await expect.poll(fixedPixels).toBeGreaterThan(50)
       const chalkPixels = () => countCanvasInk(canvas, BOARD_THEMES.chalkboard.defaultInk)
       await frame.getByRole('button', { name: 'Refresh' }).click()
       await expect.poll(() => layout?.version).toBe(updated.structuredContent.version)
       expect(box(label).top).toBeGreaterThan(box(heading).top + box(heading).height)
+      await expect.poll(fixedPixels).toBe(0)
       await expect.poll(chalkPixels).toBeGreaterThan(50)
     })
     await bridge.teardownResource({})

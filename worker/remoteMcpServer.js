@@ -350,7 +350,7 @@ export function createRemoteMcpServer(env, requestUrl, {
       { method: 'updateMany', params: { updates: updates.map(({ objectId: id, patch }) => ({ id, patch })) } },
       recordCommittedOperation)
     return modelSuccess({ objects: outcome.result, version: outcome.version, changed: outcome.changed },
-      `Updated ${outcome.result.length} semantic objects at committed version ${outcome.version}.`)
+      `Processed ${outcome.result.length} semantic objects at committed version ${outcome.version}.`)
   }))
 
   registerAppTool(server, 'mathboard_delete', {

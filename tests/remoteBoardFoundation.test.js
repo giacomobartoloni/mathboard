@@ -229,11 +229,13 @@ test('remote ink accepts six-digit hex and AUTO repairs legacy text and formulas
     const created = executeDocumentCommand(source, create(rect))
     assert.throws(() => executeDocumentCommand(created.document, update(created.result.id, { [key]: 'none' })),
       { code: 'invalid_ink' })
-    const legacy = structuredClone(created.document)
-    legacy.objects[0][key] = 'none'
-    const { objects } = await materializeBoardDocument(legacy, { buildFormula: async () => null })
-    assert.equal(objects[0][key], null)
-    assert.equal(legacy.objects[0][key], 'none')
+    for (const paint of ['none', 'NONE', ' None ', '\tNoNe\n']) {
+      const legacy = structuredClone(created.document)
+      legacy.objects[0][key] = paint
+      const { objects } = await materializeBoardDocument(legacy, { buildFormula: async () => null })
+      assert.equal(objects[0][key], null)
+      assert.equal(legacy.objects[0][key], paint)
+    }
   }
   assert.throws(() => executeDocumentCommand(source, create({ ...rect, fill: ' NONE ' })), { code: 'invalid_ink' })
 })

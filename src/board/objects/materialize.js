@@ -105,7 +105,7 @@ export async function materializeBoardObject(node, options = {}) {
     case 'rect': {
       // Fabric treats the SVG paint keyword "none" as a solid color.
       for (const key of ['fill', 'stroke']) {
-        if (style[key] === 'none') style[key] = null
+        if (typeof style[key] === 'string' && style[key].trim().toLowerCase() === 'none') style[key] = null
       }
       object = new Rect({
         ...style,
